@@ -1,0 +1,316 @@
+// ---------------------------------------------------------------------------
+// Input, key bindings and navigation
+// ---------------------------------------------------------------------------
+struct FrameState {
+    std::function<PagePtr()> build;
+    int sel = 0;
+    int scroll = 0;
+};
+
+static bool g_menuOpen = false;
+static PagePtr g_page;
+static std::vector<FrameState> g_stack;
+
+static const int kVisibleRows = 11;
+
+// Animation state (drawn in ui6; all time-based, zero work when C.animations is off).
+static ULONGLONG g_openAnimStart = 0;
+static ULONGLONG g_pageAnimStart = 0;
+static ULONGLONG g_descAnimStart = 0;
+static std::string g_pageAnimTitle;
+static int g_descAnimRow = -1;
+static float g_animSel = -1.0f;
+static int g_animSelScroll = -1;
+static ULONGLONG g_lastDrawMs = 0;
+
+static void clearPendingHits() {
+    for (int i = 0; i < 256; ++i) g_kbHits[i].store(0, std::memory_order_relaxed);
+}
+
+// Consumes one key-down event for vk. Uses ViceHook's raw keyboard handler when available,
+// with a GetAsyncKeyState fallback that does not rely on blocked keys.
+static bool takeHit(int vk) {
+    if (vk <= 0 || vk >= 256) return false;
+    if (g_kbHandlerActive) {
+        return g_kbHits[vk].exchange(0, std::memory_order_relaxed) != 0;
+    }
+    static bool prev[256] = {};
+    const SHORT s = GetAsyncKeyState(vk);
+    const bool down = (s & 0x8000) != 0;
+    const bool hit = ((s & 1) != 0) || (down && !prev[vk]);
+    prev[vk] = down;
+    return hit;
+}
+
+struct RepeatKey {
+    ULONGLONG next = 0;
+};
+static RepeatKey g_repUp, g_repDown, g_repPadUp, g_repPadDown;
+
+static bool repeatPressed(int vk, RepeatKey& rk, ULONGLONG now) {
+    if (takeHit(vk)) {
+        rk.next = now + 330;
+        return true;
+    }
+    if (!keyHeld(vk)) {
+        rk.next = 0;
+        return false;
+    }
+    if (rk.next == 0) rk.next = now + 330;
+    if (now >= rk.next) {
+        rk.next = now + 85;
+        return true;
+    }
+    return false;
+}
+
+static void blockMenuKeys() {
+    if (!pBlockGameKey || !g_kbHandlerActive) return;
+    static const int keys[] = {
+        VK_F1, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE, VK_BACK,
+        VK_GAMEPAD_A, VK_GAMEPAD_B, VK_GAMEPAD_DPAD_UP, VK_GAMEPAD_DPAD_DOWN, VK_GAMEPAD_DPAD_LEFT,
+        VK_GAMEPAD_DPAD_RIGHT
+    };
+    for (int k : keys) pBlockGameKey(k);
+    if (pBlockGameInput) pBlockGameInput(2);  // VH_BLOCK_PAD_NAV
+}
+
+static void rebuildPage() {
+    g_pageNeedsRebuild = false;
+    if (g_stack.empty()) {
+        g_page.reset();
+        return;
+    }
+    g_page = g_stack.back().build();
+    if (!g_page) g_page = std::make_shared<Page>();
+    if (g_page->rows.empty()) {
+        g_page->rows.push_back(makeAction(
+            L("(empty)", "(пусто)"), L("Nothing to select on this page.", "На этой странице нечего выбрать."),
+            []() {}));
+    }
+    FrameState& fs = g_stack.back();
+    const int n = static_cast<int>(g_page->rows.size());
+    fs.sel = clampi(fs.sel, 0, n - 1);
+}
+
+static void pushPage(std::function<PagePtr()> build) {
+    g_stack.push_back(FrameState{std::move(build), 0, 0});
+    g_animSel = -1.0f;
+    g_animSelScroll = -1;
+    rebuildPage();
+}
+
+static void closeMenu() {
+    g_menuOpen = false;
+    g_captureBind = -1;
+    g_stack.clear();
+    g_page.reset();
+    if (C.autoSave && g_configLoaded) saveConfig();
+    clearPendingHits();
+    logf("menu closed");
+}
+
+static void openMenu() {
+    const ULONGLONG now = nowMs();
+    g_menuOpen = true;
+    g_captureBind = -1;
+    g_openAnimStart = C.animations ? now : 0;
+    g_pageAnimStart = g_openAnimStart;
+    g_pageAnimTitle.clear();
+    g_descAnimStart = now;
+    g_descAnimRow = -1;
+    g_animSel = -1.0f;
+    g_animSelScroll = -1;
+    g_stack.clear();
+    g_stack.push_back(FrameState{pageRoot, 0, 0});
+    rebuildPage();
+    clearPendingHits();
+    logf("menu opened");
+}
+
+static void moveSelection(int d) {
+    if (!g_page || g_stack.empty()) return;
+    FrameState& fs = g_stack.back();
+    const int n = static_cast<int>(g_page->rows.size());
+    if (n <= 0) return;
+    fs.sel = ((fs.sel + d) % n + n) % n;
+}
+
+static void changeRow(Row& r, int d) {
+    if (r.kind == RowKind::Choice) {
+        if (r.change) r.change(d);
+    } else if (r.kind == RowKind::Toggle) {
+        if (r.toggleSet && r.toggleGet) {
+            const bool cur = r.toggleGet();
+            if (d < 0 && cur) r.toggleSet(false);
+            else if (d > 0 && !cur) r.toggleSet(true);
+        }
+    }
+}
+
+// Returns true when the page stack changed (submenu opened).
+static bool activateRow(Row& r) {
+    switch (r.kind) {
+        case RowKind::Action:
+            if (r.action) r.action();
+            return false;
+        case RowKind::Toggle:
+            if (r.toggleSet && r.toggleGet) r.toggleSet(!r.toggleGet());
+            return false;
+        case RowKind::Choice:
+            if (r.change) r.change(1);
+            return false;
+        case RowKind::Submenu:
+            if (r.open) {
+                auto open = r.open;
+                pushPage(std::move(open));
+                return true;
+            }
+            return false;
+        case RowKind::Info:
+            if (r.action) r.action();
+            return false;
+    }
+    return false;
+}
+
+// --- Key bindings -----------------------------------------------------------
+// While the menu is closed, bound keys toggle features / run actions.
+static void tickBinds() {
+    ensureBindsInitialized();
+    for (BindEntry& b : g_binds) {
+        if (b.vk <= 0) continue;
+        if (!takeHit(b.vk)) continue;
+        if (b.toggle) {
+            const bool cur = b.get ? b.get() : false;
+            const bool ok = b.set ? b.set(!cur) : false;
+            if (ok) notifyf2("%s: %s", "%s: %s", L(b.en, b.ru), !cur ? stateOn() : stateOff());
+        } else if (b.run) {
+            b.run();
+        }
+        return;  // one bind per frame
+    }
+}
+
+// While capturing, the next key press is assigned to g_captureBind.
+static void handleBindCapture() {
+    if (g_captureBind < 0 || g_captureBind >= static_cast<int>(g_binds.size())) {
+        g_captureBind = -1;
+        return;
+    }
+    int pressed = 0;
+    for (int vk = 0x08; vk <= 0xFE; ++vk) {
+        if (!takeHit(vk)) continue;
+        if (!pressed) pressed = vk;
+    }
+    if (!pressed) return;
+    clearPendingHits();
+    const int idx = g_captureBind;
+    const BindEntry& b = g_binds[static_cast<size_t>(idx)];
+    const char* label = L(b.en, b.ru);
+    if (pressed == VK_F1) {
+        closeMenu();
+        return;
+    }
+    if (pressed == VK_ESCAPE) {
+        g_captureBind = -1;
+        notifyMsg("Key assignment cancelled", "Назначение клавиши отменено");
+        return;
+    }
+    if (pressed == VK_DELETE || pressed == VK_BACK) {
+        setBindVk(idx, 0);
+        g_captureBind = -1;
+        notifyf2("%s: key cleared", "%s: клавиша очищена", label);
+        return;
+    }
+    if (!isBindableKey(pressed)) {
+        notifyMsg("This key cannot be bound, try another", "Эту клавишу нельзя назначить, попробуйте другую");
+        return;
+    }
+    // One key - one bind: remove the same key from any other entry.
+    for (int j = 0; j < static_cast<int>(g_binds.size()); ++j) {
+        if (j != idx && g_binds[static_cast<size_t>(j)].vk == pressed) {
+            g_binds[static_cast<size_t>(j)].vk = 0;
+        }
+    }
+    setBindVk(idx, pressed);
+    g_captureBind = -1;
+    notifyf2("%s: %s", "%s: %s", label, vkName(pressed).c_str());
+}
+
+static void updateMenu(ULONGLONG now) {
+    if (!g_kbRegistered) kbAttach();  // register on the script thread, outside the loader lock
+    if (g_menuOpen && g_captureBind >= 0) {
+        blockMenuKeys();
+        if (g_menuOpen && g_captureBind >= 0) handleBindCapture();
+        return;
+    }
+    if (takeHit(VK_F1)) {
+        if (g_menuOpen) closeMenu();
+        else openMenu();
+        return;
+    }
+    if (!g_menuOpen) {
+        tickBinds();
+        return;
+    }
+
+    blockMenuKeys();
+    if (g_stack.empty()) {
+        closeMenu();
+        return;
+    }
+    if (g_pageNeedsRebuild) rebuildPage();
+    if (!g_page || g_stack.empty()) return;
+
+    if (takeHit(VK_ESCAPE) || takeHit(VK_BACK) || takeHit(VK_GAMEPAD_B)) {
+        if (g_stack.size() > 1) {
+            g_stack.pop_back();
+            g_animSel = -1.0f;
+            g_animSelScroll = -1;
+            rebuildPage();
+        } else {
+            closeMenu();
+        }
+        return;
+    }
+
+    bool upHit = repeatPressed(VK_UP, g_repUp, now);
+    if (repeatPressed(VK_GAMEPAD_DPAD_UP, g_repPadUp, now)) upHit = true;
+    bool downHit = repeatPressed(VK_DOWN, g_repDown, now);
+    if (repeatPressed(VK_GAMEPAD_DPAD_DOWN, g_repPadDown, now)) downHit = true;
+    if (upHit != downHit) moveSelection(downHit ? 1 : -1);
+
+    if (!g_page || g_stack.empty()) return;
+    const int n = static_cast<int>(g_page->rows.size());
+    if (n <= 0) return;
+
+    FrameState& fs = g_stack.back();
+    Row& r = g_page->rows[static_cast<size_t>(clampi(fs.sel, 0, n - 1))];
+
+    bool dirty = false;
+    bool rightHit = takeHit(VK_RIGHT);
+    if (takeHit(VK_GAMEPAD_DPAD_RIGHT)) rightHit = true;
+    bool leftHit = takeHit(VK_LEFT);
+    if (takeHit(VK_GAMEPAD_DPAD_LEFT)) leftHit = true;
+    if (rightHit != leftHit) {
+        changeRow(r, rightHit ? 1 : -1);
+        dirty = true;
+    }
+
+    bool enterHit = takeHit(VK_RETURN);
+    if (takeHit(VK_GAMEPAD_A)) enterHit = true;
+    if (enterHit) {
+        // Copy what we need before pushPage may release this page.
+        const RowKind kind = r.kind;
+        std::function<PagePtr()> open = (kind == RowKind::Submenu) ? r.open : std::function<PagePtr()>();
+        if (kind == RowKind::Submenu && open) {
+            pushPage(std::move(open));
+            return;
+        }
+        activateRow(r);
+        dirty = true;
+        if (g_captureBind >= 0) return;
+    }
+    if ((dirty || g_pageNeedsRebuild) && !g_stack.empty()) rebuildPage();
+}

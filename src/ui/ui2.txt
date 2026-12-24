@@ -1,0 +1,472 @@
+// ---------------------------------------------------------------------------
+// Pages: Root, Player, Movement, Vehicle, Weapons, Spawn/Give lists
+// ---------------------------------------------------------------------------
+static PagePtr pageRoot() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Main Menu", "Главное меню");
+    p->rows.push_back(makeSub(L("Player", "Игрок"),
+                              L("Health, focus, stamina, police, wanted level and good deeds.",
+                                "Здоровье, фокус, выносливость, полиция, розыск и хорошие поступки."),
+                              pagePlayer));
+    p->rows.push_back(makeSub(L("Movement", "Передвижение"),
+                              L("Noclip, run speed, fly speed, super jump and flying vehicles.",
+                                "Ноклип, скорость бега и полёта, супер-прыжок и полёт на транспорте."),
+                              pageMovement));
+    p->rows.push_back(makeSub(L("Vehicle", "Транспорт"),
+                              L("Repair, god mode, auto repair, power, boost, invisibility and more.",
+                                "Ремонт, неуязвимость, авторемонт, мощность, ускорение, невидимость и другое."),
+                              pageVehicle));
+    p->rows.push_back(makeSub(L("Weapons & Aim", "Оружие и прицел"),
+                              L("Infinite ammo, recoil, spread, explosive shots, accuracy and giving weapons.",
+                                "Бесконечные патроны, отдача, разброс, взрывные патроны, точность и выдача оружия."),
+                              pageWeapons));
+    p->rows.push_back(makeSub(L("Spawn Vehicle", "Заспавнить транспорт"),
+                              L("Choose a category, then pick a vehicle to spawn and enter.",
+                                "Выберите категорию, затем модель — транспорт появится перед вами."),
+                              pageSpawnGroups, "NEW"));
+    p->rows.push_back(makeSub(L("World & NPC", "Мир и NPC"),
+                              L("NPC behaviour, density, clear area, gravity, game speed and vision.",
+                                "Поведение NPC, плотность, очистка области, гравитация, скорость игры и зрение."),
+                              pageWorld));
+    p->rows.push_back(makeSub(L("Weather", "Погода"),
+                              L("Weather presets, all weather types, rain, wind, waves and lightning.",
+                                "Пресеты погоды, все типы погоды, дождь, ветер, волны и молнии."),
+                              pageWeather, "NEW"));
+    p->rows.push_back(makeSub(L("Time", "Время"),
+                              L("Set the clock, jump to presets or freeze time.", "Настройка часов, пресеты и заморозка времени."),
+                              pageTime, "NEW"));
+    p->rows.push_back(makeSub(L("Money", "Деньги"),
+                              L("Wallet balance, story cash and the cash multiplier.", "Баланс кошелька, выдача наличных и множитель."),
+                              pageMoney, "NEW"));
+    p->rows.push_back(makeSub(L("Teleport", "Телепорт"),
+                              L("Teleport to a map waypoint or return to the previous spot.",
+                                "Телепорт к точке маршрута и возврат на прошлое место."),
+                              pageTeleport));
+    p->rows.push_back(makeSub(L("Settings", "Настройки"),
+                              L("Theme, language, animations, keybinds, UI scale, opacity, HUD, saved settings and About.",
+                                "Тема, язык, анимации, клавиши, масштаб, прозрачность, HUD, сохранение настроек и «О программе»."),
+                              pageSettings, "NEW"));
+    p->rows.push_back(makeAction(L("Panic: Turn Everything Off", "Паника: выключить всё"),
+                                 L("Instantly disables every active feature and restores the game state.",
+                                   "Мгновенно выключает все активные функции и возвращает состояние игры."),
+                                 []() {
+                                     turnOffAllFeatures();
+                                     notifyMsg("All features turned off", "Все функции выключены");
+                                 }, "NEW"));
+    return p;
+}
+
+static std::string wantedText(int stars) {
+    if (stars <= 0) return L("None", "Нет");
+    char b[40];
+    if (g_language == 1) {
+        const char* w = stars == 1 ? "звезда" : ((stars >= 2 && stars <= 4) ? "звезды" : "звёзд");
+        std::snprintf(b, sizeof(b), "%d %s", stars, w);
+    } else {
+        std::snprintf(b, sizeof(b), "%d %s", stars, stars == 1 ? "star" : "stars");
+    }
+    return b;
+}
+
+static PagePtr pagePlayer() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Player", "Игрок");
+    p->rows.push_back(makeToggle(L("God Mode", "Режим бога"),
+                                 L("Makes the player invincible and immune to damage.",
+                                   "Игрок становится неуязвимым и не получает урона."),
+                                 &S.god, [](bool on) -> bool { applyGod(on); return true; }));
+    p->rows.push_back(makeToggle(L("Semi God Mode", "Полу-режим бога"),
+                                 L("Restores half of every hit instead of blocking damage.",
+                                   "Восстанавливает половину полученного урона вместо полной блокировки."),
+                                 &S.semiGod, [](bool on) -> bool {
+                                     g_semiLastHealth = -1;
+                                     if (on && S.god)
+                                         notifyMsg("Semi God works while God Mode is off",
+                                                   "Полу-режим работает, когда режим бога выключен");
+                                     return true;
+                                 }));
+    p->rows.push_back(makeToggle(L("Full Focus", "Полный фокус"),
+                                 L("Keeps the special ability meter full and ready.",
+                                   "Держит шкалу спецспособности заполненной."),
+                                 &S.fullFocus, [](bool on) -> bool { applyFocus(on); return true; }));
+    p->rows.push_back(makeAction(L("Heal Player", "Вылечить игрока"),
+                                 L("Restores the player to full health.", "Восстанавливает здоровье игрока до максимума."),
+                                 []() { healPlayer(); }));
+    p->rows.push_back(makeAction(L("Clean Player", "Очистить игрока"),
+                                 L("Removes blood, dirt and water from the player model.",
+                                   "Убирает кровь, грязь и воду с модели игрока."),
+                                 []() { cleanPlayer(); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Health Regeneration", "Регенерация здоровья"),
+        L("Off, normal, or fast menu-driven healing: x2, x5 or x10 HP per second.",
+          "Выкл., обычная или быстрая регенерация от меню: x2, x5 или x10 HP в секунду."),
+        []() -> std::string { return regenName(S.regenIdx); },
+        [](int d) { cycleRegen(d); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Max Health", "Макс. здоровье"),
+        L("Raises the player's maximum health. Choose Default to restore the original value.",
+          "Повышает максимальное здоровье игрока. «Стандартное» возвращает исходное значение."),
+        []() -> std::string { return maxHealthName(S.maxHealthIdx); },
+        [](int d) { cycleMaxHealth(d); }, "NEW"));
+    p->rows.push_back(makeToggle(L("Drunk Mode", "Пьяный режим"),
+                                 L("Makes the player walk as if heavily drunk.",
+                                   "Игрок начинает идти как сильно пьяный."),
+                                 &S.drunkMode, [](bool on) -> bool { return setDrunkState(on); }, "NEW"));
+    p->rows.push_back(makeToggle(L("Freeze Position", "Заморозить позицию"),
+                                 L("Locks the player or current vehicle in place.",
+                                   "Фиксирует игрока или текущий транспорт на месте."),
+                                 &S.freezePosition, [](bool on) -> bool { return setFreezeState(on); }, "NEW"));
+    p->rows.push_back(makeToggle(L("Infinite Stamina", "Бесконечная выносливость"),
+                                 L("Restores stamina while running and swimming.", "Восстанавливает выносливость при беге и плавании."),
+                                 &S.infiniteStamina, [](bool on) -> bool { applyInfiniteStamina(on); return true; }, "NEW"));
+    p->rows.push_back(makeToggle(L("No Cops", "Без полиции"),
+                                 L("Blocks wanted levels and stops random police from spawning.",
+                                   "Блокирует розыск и спавн случайной полиции."),
+                                 &S.noCops, [](bool on) -> bool { applyNoCops(on); return true; }));
+    p->rows.push_back(makeToggle(L("Dumber Cops", "Тупая полиция"),
+                                 L("Police ignores the player while active.", "Полиция игнорирует игрока."),
+                                 &S.dumberCops, [](bool on) -> bool { applyDumberCops(on); return true; }));
+    p->rows.push_back(makeChoice(
+        L("Wanted Stars", "Уровень розыска"),
+        L("Set the current wanted level. ENTER cycles, LEFT/RIGHT adjusts.",
+          "Установите уровень розыска. ENTER переключает, ВЛЕВО/ВПРАВО меняет."),
+        []() -> std::string { return wantedText(S.wanted); },
+        [](int d) {
+            int v = S.wanted + d;
+            if (v > 5) v = 0;
+            if (v < 0) v = 5;
+            setWantedStars(v);
+        }));
+    p->rows.push_back(makeToggle(L("Always Good Deeds", "Всегда хорошие поступки"),
+                                 L("Keeps the player's good deeds status from dropping.",
+                                   "Не даёт статусу хороших поступков снижаться."),
+                                 &S.goodDeeds, [](bool on) -> bool { applyGoodDeeds(on); return true; }));
+    p->rows.push_back(makeToggle(L("Invisible", "Невидимость"),
+                                 L("Hides the player model from view.", "Скрывает модель игрока."),
+                                 &S.invisible, [](bool on) -> bool { applyInvisible(on); return true; }));
+    p->rows.push_back(makeToggle(L("No Ragdoll", "Без рэгдолла"),
+                                 L("Prevents the player from ragdolling when hit.",
+                                   "Игрок не падает в рэгдолл от ударов."),
+                                 &S.noRagdoll, [](bool on) -> bool { applyNoRagdoll(on); return true; }));
+    p->rows.push_back(makeChoice(
+        L("Run Speed", "Скорость бега"),
+        L("Movement speed multiplier: 1.00x to 3.00x in quarter steps.",
+          "Множитель скорости передвижения: от 1.00x до 3.00x с шагом 0.25."),
+        []() -> std::string {
+            char b[24];
+            std::snprintf(b, sizeof(b), "%.2fx", S.runSpeed);
+            return b;
+        },
+        [](int d) { setRunSpeedIndexDelta(d); }));
+    return p;
+}
+
+static PagePtr pageMovement() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Movement", "Передвижение");
+    p->rows.push_back(makeToggle(
+        L("Noclip", "Ноклип"),
+        L("Fly through everything: W/S move, SPACE/CTRL up/down, SHIFT speeds up.",
+          "Полёт сквозь всё: W/S — вперёд/назад, SPACE/CTRL — вверх/вниз, SHIFT — ускорение."),
+        &S.noclip, [](bool on) -> bool { return setNoclipState(on); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Fly Speed", "Скорость полёта"),
+        L("Speed of Noclip and Fly Vehicle. Hold SHIFT to go faster.",
+          "Скорость ноклипа и полёта транспорта. Удерживайте SHIFT для ускорения."),
+        []() -> std::string { return std::to_string(static_cast<int>(S.flySpeed)) + " m/s"; },
+        [](int d) { setFlySpeedDelta(d); }));
+    p->rows.push_back(makeChoice(
+        L("Run Speed", "Скорость бега"),
+        L("Movement speed multiplier: 1.00x to 3.00x in quarter steps.",
+          "Множитель скорости передвижения: от 1.00x до 3.00x с шагом 0.25."),
+        []() -> std::string {
+            char b[24];
+            std::snprintf(b, sizeof(b), "%.2fx", S.runSpeed);
+            return b;
+        },
+        [](int d) { setRunSpeedIndexDelta(d); }));
+    p->rows.push_back(makeToggle(L("Super Jump", "Супер-прыжок"),
+                                 L("Boosts jumps into high, long leaps.", "Превращает прыжки в высокие и длинные."),
+                                 &S.superJump, [](bool on) -> bool {
+                                     if (!on) g_jumpBoosted = false;
+                                     return true;
+                                 }));
+    p->rows.push_back(makeToggle(
+        L("Fly Vehicle", "Полёт на транспорте"),
+        L("Hold W/S to move the current vehicle along the camera aim, SHIFT to boost.",
+          "Удерживайте W/S для движения по направлению камеры, SHIFT — ускорение."),
+        &S.flyVehicle, [](bool on) -> bool { return setFlyVehicleState(on); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Blink Forward (10 m)", "Рывок вперёд (10 м)"),
+        L("Instantly moves the player or current vehicle 10 metres forward.",
+          "Мгновенно перемещает игрока или транспорт на 10 метров вперёд."),
+        []() { blinkForward(); }, "NEW"));
+    return p;
+}
+
+static PagePtr pageVehicle() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Vehicle", "Транспорт");
+    p->rows.push_back(makeAction(L("Repair Vehicle", "Починить транспорт"),
+                                 L("Fully repairs the vehicle you are sitting in.",
+                                   "Полностью ремонтирует транспорт, в котором вы сидите."),
+                                 []() { repairCurrentVehicle(false); }));
+    p->rows.push_back(makeToggle(L("Vehicle God Mode", "Неуязвимый транспорт"),
+                                 L("Makes the current vehicle invincible and protects tyres and tank.",
+                                   "Транспорт становится неуязвимым, шины и бак защищены."),
+                                 &S.vehicleGod, [](bool on) -> bool { applyVehicleGod(on); return true; }));
+    p->rows.push_back(makeToggle(L("Auto Repair", "Авторемонт"),
+                                 L("Repairs the current vehicle every half second.", "Ремонтирует транспорт каждые полсекунды."),
+                                 &S.autoRepair, [](bool on) -> bool {
+                                     if (on) repairCurrentVehicle(true);
+                                     return true;
+                                 }));
+    p->rows.push_back(makeToggle(
+        L("Fly Vehicle", "Полёт на транспорте"),
+        L("Hold W/S to move the current vehicle along the camera aim, SHIFT to boost.",
+          "Удерживайте W/S для движения по направлению камеры, SHIFT — ускорение."),
+        &S.flyVehicle, [](bool on) -> bool { return setFlyVehicleState(on); }, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Auto Drive", "Автопилот"),
+        L("The player's vehicle cruises around on its own (same style ViceMenu verified).",
+          "Транспорт игрока едет сам по себе (стиль вождения, проверенный в ViceMenu)."),
+        &S.autoDrive, [](bool on) -> bool { return setAutoDriveState(on); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Drive to Waypoint", "Ехать к точке маршрута"),
+        L("The game drives the current vehicle to the map waypoint.",
+          "Игра сама везёт транспорт к точке маршрута на карте."),
+        []() { driveToWaypoint(); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Vehicle Power", "Мощность транспорта"),
+        L("Engine power multiplier for the current vehicle: normal, x2, x5 or x10.",
+          "Множитель мощности двигателя текущего транспорта: обычный, x2, x5 или x10."),
+        []() -> std::string { return vehPowerName(S.vehiclePower); },
+        [](int d) { applyVehiclePower(S.vehiclePower + d); }, "NEW"));
+    p->rows.push_back(makeAction(L("Vehicle Boost", "Ускорение транспорта"),
+                                 L("Adds +30 speed units to the current vehicle.", "Добавляет +30 к скорости текущего транспорта."),
+                                 []() { boostCurrentVehicle(); }));
+    p->rows.push_back(makeAction(L("Flip Vehicle", "Перевернуть транспорт"),
+                                 L("Sets upright the vehicle you are sitting in.", "Ставит транспорт, в котором вы сидите, на колёса."),
+                                 []() { flipCurrentVehicle(); }));
+    p->rows.push_back(makeToggle(L("Seatbelt", "Ремень безопасности"),
+                                 L("Keeps the player from being knocked out of the vehicle.",
+                                   "Не даёт выбросить игрока из транспорта."),
+                                 &S.seatbelt, [](bool on) -> bool { applySeatbelt(on); return true; }));
+    p->rows.push_back(makeToggle(L("Vehicle Invisible", "Невидимый транспорт"),
+                                 L("Hides the current vehicle from view.", "Скрывает текущий транспорт."),
+                                 &S.vehicleInvisible, [](bool on) -> bool { applyVehicleInvisible(on); return true; }, "NEW"));
+    p->rows.push_back(makeAction(L("Delete Last Spawned", "Удалить последнее авто"),
+                                 L("Deletes the last vehicle spawned from this menu (exit it first).",
+                                   "Удаляет последний заспавненный транспорт (сначала выйдите из него)."),
+                                 []() { deleteLastSpawnedVehicle(); }));
+    p->rows.push_back(makeAction(L("Clean Vehicle", "Очистить транспорт"),
+                                 L("Removes dirt and washes decals off the current vehicle.",
+                                   "Убирает грязь и отмывает наклейки с текущего транспорта."),
+                                 []() { cleanVehicle(); }, "NEW"));
+    p->rows.push_back(makeAction(L("Fix Tyres", "Починить шины"),
+                                 L("Repairs every wheel of the current vehicle.",
+                                   "Чинит все колёса текущего транспорта."),
+                                 []() { fixVehicleTyres(); }, "NEW"));
+    p->rows.push_back(makeAction(L("Stop Vehicle", "Остановить транспорт"),
+                                 L("Instantly zeroes the vehicle's speed and spin.",
+                                   "Мгновенно сбрасывает скорость и вращение транспорта."),
+                                 []() { stopVehicle(); }, "NEW"));
+    p->rows.push_back(makeAction(L("Launch Vehicle", "Подбросить транспорт"),
+                                 L("Throws the current vehicle up and forward.",
+                                   "Подбрасывает текущий транспорт вверх и вперёд."),
+                                 []() { launchVehicle(); }, "NEW"));
+    p->rows.push_back(makeAction(L("Enter Nearest Vehicle", "Сесть в ближайший транспорт"),
+                                 L("Puts the player into the closest vehicle within 50 m.",
+                                   "Сажает игрока в ближайший транспорт в радиусе 50 м."),
+                                 []() { enterNearestVehicle(); }, "NEW"));
+    p->rows.push_back(makeAction(L("Open Doors", "Открыть двери"),
+                                 L("Opens all doors of the current vehicle.",
+                                   "Открывает все двери текущего транспорта."),
+                                 []() { setVehicleDoors(true); }, "NEW"));
+    p->rows.push_back(makeAction(L("Close Doors", "Закрыть двери"),
+                                 L("Shuts all doors of the current vehicle.",
+                                   "Закрывает все двери текущего транспорта."),
+                                 []() { setVehicleDoors(false); }));
+    p->rows.push_back(makeAction(L("Roll Windows Down", "Опустить стёкла"),
+                                 L("Rolls down every window of the current vehicle.",
+                                   "Опускает все стёкла текущего транспорта."),
+                                 []() { rollWindows(true); }, "NEW"));
+    p->rows.push_back(makeAction(L("Roll Windows Up", "Поднять стёкла"),
+                                 L("Rolls up every window of the current vehicle.",
+                                   "Поднимает все стёкла текущего транспорта."),
+                                 []() { rollWindows(false); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Siren", "Сирена"),
+        L("Siren mode for the current vehicle: off, lights only or lights and sound.",
+          "Режим сирены текущего транспорта: выкл, только маячки или маячки со звуком."),
+        []() -> std::string { return sirenName(S.sirenStage); },
+        [](int d) { setSirenStage(S.sirenStage + d); }, "NEW"));
+    p->rows.push_back(makeAction(L("Next Radio Station", "Следующая радиостанция"),
+                                 L("Skips to the next radio station.", "Переключает на следующую радиостанцию."),
+                                 []() { radioNext(); }, "NEW"));
+    p->rows.push_back(makeSub(L("Spawn Vehicle", "Заспавнить транспорт"),
+                              L("Choose a category, then pick a vehicle to spawn and enter.",
+                                "Выберите категорию, затем модель — транспорт появится перед вами."),
+                              pageSpawnGroups, "NEW"));
+    return p;
+}
+
+static PagePtr pageWeapons() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Weapons & Aim", "Оружие и прицел");
+    p->rows.push_back(makeToggle(L("Infinite Ammo", "Бесконечные патроны"),
+                                 L("Never runs out of ammo in the clip.", "Патроны в магазине никогда не заканчиваются."),
+                                 &S.infiniteAmmo, [](bool on) -> bool { applyInfiniteAmmo(on); return true; }));
+    p->rows.push_back(makeToggle(L("Infinite Reserve Ammo", "Бесконечный запас патронов"),
+                                 L("Sets the infinite-ammo flag for every weapon the player carries.",
+                                   "Включает бесконечный запас патронов для всего оружия игрока."),
+                                 &S.infiniteReserve, [](bool on) -> bool { return setInfiniteReserveState(on); }, "NEW"));
+    p->rows.push_back(makeAction(L("Refill Ammo", "Пополнить патроны"),
+                                 L("Refills ammo in the weapon currently held in hand.",
+                                   "Пополняет патроны в оружии, которое сейчас в руках."),
+                                 []() { refillCurrentWeaponAmmo(); }, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("No Recoil", "Без отдачи"),
+        L("Zeroes weapon recoil on every weapon type (applied through weapon stats).",
+          "Убирает отдачу всех типов оружия (через параметры оружия)."),
+        &S.noRecoil,
+        [](bool on) -> bool {
+            if (!applyWeaponStats(true)) {
+                S.noRecoil = false;
+                restoreWeaponStats(0xFu);
+                return false;
+            }
+            return true;
+        },
+        "NEW"));
+    p->rows.push_back(makeToggle(
+        L("No Spread", "Без разброса"),
+        L("Zeroes accuracy spread on every weapon type (applied through weapon stats).",
+          "Убирает разброс всех типов оружия (через параметры оружия)."),
+        &S.noSpread,
+        [](bool on) -> bool {
+            if (!applyWeaponStats(true)) {
+                S.noSpread = false;
+                restoreWeaponStats(0xFu);
+                return false;
+            }
+            return true;
+        },
+        "NEW"));
+    p->rows.push_back(makeToggle(L("Explosive Ammo", "Взрывные патроны"),
+                                 L("Shots at a target you aim at trigger an explosion.",
+                                   "Выстрелы по цели, на которую вы целитесь, вызывают взрыв."),
+                                 &S.explosiveAmmo, {}, "NEW"));
+    p->rows.push_back(makeToggle(L("One Shot Kill", "Убийство с одного выстрела"),
+                                 L("Every hit on a ped you are free-aiming at kills instantly.",
+                                   "Любое попадание в NPC, на которого вы целитесь, убивает мгновенно."),
+                                 &S.oneShot, {}, "NEW"));
+    p->rows.push_back(makeToggle(L("Perfect Accuracy", "Идеальная точность"),
+                                 L("Sets the player's accuracy to 100 (original value restored on OFF).",
+                                   "Устанавливает точность игрока на 100 (исходное значение вернётся при выключении)."),
+                                 &S.perfectAccuracy,
+                                 [](bool on) -> bool {
+                                     applyPerfectAccuracy(on);
+                                     return true;
+                                 },
+                                 "NEW"));
+    p->rows.push_back(makeSub(L("Give Weapon", "Выдать оружие"),
+                              L("Choose a category, then pick a weapon to receive and equip.",
+                                "Выберите категорию, затем оружие — оно появится и сразу экипируется."),
+                              pageWeaponGroups));
+    return p;
+}
+
+static PagePtr pageRecentSpawns() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Recently Spawned", "Недавно заспавненные");
+    if (g_recentSpawns.empty()) {
+        p->rows.push_back(makeInfo(
+            L("No recent vehicles", "Нет недавних машин"),
+            L("Vehicles you spawn will appear here for quick access.",
+              "Заспавненный транспорт появится здесь для быстрого доступа."),
+            []() -> std::string { return L("empty", "пусто"); }));
+        return p;
+    }
+    for (const SpawnModel& m : g_recentSpawns) {
+        const SpawnModel copy = m;
+        p->rows.push_back(makeAction(m.name,
+                                     L("Spawns this recently used vehicle right in front of you.",
+                                       "Спавнит эту недавно использованную машину прямо перед вами."),
+                                     [copy]() { spawnVehicleFromModel(copy); }));
+    }
+    return p;
+}
+
+static PagePtr pageSpawnGroups() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Spawn Vehicle", "Заспавнить транспорт");
+    p->rows.push_back(makeSub(L("Recently Spawned", "Недавно заспавненные"),
+                              L("Quick access to the last 10 vehicle models you spawned.",
+                                "Быстрый доступ к последним 10 моделям, которые вы спавнили."),
+                              pageRecentSpawns, "NEW"));
+    for (int i = 0; i < kSpawnGroupCount; ++i) {
+        const SpawnGroup& g = kSpawnGroups[i];
+        char desc[160];
+        if (g_language == 1)
+            std::snprintf(desc, sizeof(desc), "Моделей в категории: %d. ENTER — открыть список.", g.count);
+        else
+            std::snprintf(desc, sizeof(desc), "%d vehicle%s in this category. ENTER opens the list.", g.count,
+                          g.count == 1 ? "" : "s");
+        p->rows.push_back(makeSub(spawnGroupTitleRu(i), desc, [i]() { return pageSpawnModels(i); }));
+    }
+    return p;
+}
+
+static PagePtr pageSpawnModels(int group) {
+    auto p = std::make_shared<Page>();
+    if (group < 0 || group >= kSpawnGroupCount) {
+        p->title = L("Spawn Vehicle", "Заспавнить транспорт");
+        p->rows.push_back(makeAction("Back", "Return to the previous page.", []() {}));
+        return p;
+    }
+    const SpawnGroup& g = kSpawnGroups[group];
+    p->title = std::string(L("Spawn: ", "Спавн: ")) + spawnGroupTitleRu(group);
+    for (int i = 0; i < g.count; ++i) {
+        const SpawnModel m = g.models[i];
+        p->rows.push_back(makeAction(m.name,
+                                     L("Spawns this vehicle in front of you and puts you in the driver seat.",
+                                       "Спавнит транспорт перед вами и сажает вас за руль."),
+                                     [m]() { spawnVehicleFromModel(m); }));
+    }
+    return p;
+}
+
+static PagePtr pageWeaponGroups() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Give Weapon", "Выдать оружие");
+    const int n = static_cast<int>(sizeof(kWeapons) / sizeof(kWeapons[0]));
+    for (int i = 0; i < n; ++i) {
+        const WeaponGroup& g = kWeapons[i];
+        char desc[160];
+        if (g_language == 1)
+            std::snprintf(desc, sizeof(desc), "Оружия в категории: %d. ENTER — открыть список.", g.count);
+        else
+            std::snprintf(desc, sizeof(desc), "%d weapon%s in this category. ENTER opens the list.", g.count,
+                          g.count == 1 ? "" : "s");
+        p->rows.push_back(makeSub(weaponGroupTitleRu(i), desc, [i]() { return pageWeaponModels(i); }));
+    }
+    return p;
+}
+
+static PagePtr pageWeaponModels(int group) {
+    auto p = std::make_shared<Page>();
+    p->title = L("Give Weapon", "Выдать оружие");
+    if (group < 0 || group >= static_cast<int>(sizeof(kWeapons) / sizeof(kWeapons[0]))) return p;
+    const WeaponGroup& g = kWeapons[group];
+    p->title = std::string(L("Give: ", "Выдать: ")) + weaponGroupTitleRu(group);
+    for (int i = 0; i < g.count; ++i) {
+        const GiveWeapon w = g.weapons[i];
+        p->rows.push_back(makeAction(w.name,
+                                     L("Gives this weapon to the player and equips it immediately.",
+                                       "Выдаёт это оружие игроку и сразу экипирует."),
+                                     [w]() { giveWeaponByEntry(w); }));
+    }
+    return p;
+}
+

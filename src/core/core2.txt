@@ -1,0 +1,522 @@
+// ---------------------------------------------------------------------------
+// Weapon stats engine (same tags as ViceHook's weaponStatSet, build 1.0.2.1)
+// ---------------------------------------------------------------------------
+struct Pattern {
+    std::vector<uint8_t> bytes;
+    std::vector<uint8_t> wild;
+    size_t size = 0;
+};
+
+static bool parsePattern(const char* text, Pattern& out) {
+    out.bytes.clear();
+    out.wild.clear();
+    const char* p = text;
+    while (*p) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        if (p[0] == '?') {
+            out.bytes.push_back(0);
+            out.wild.push_back(1);
+            ++p;
+            while (*p && *p != ' ') ++p;
+            continue;
+        }
+        auto hex = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        };
+        int hi = hex(p[0]);
+        int lo = p[1] ? hex(p[1]) : -1;
+        if (hi < 0 || lo < 0) return false;
+        out.bytes.push_back((uint8_t)((hi << 4) | lo));
+        out.wild.push_back(0);
+        p += 2;
+    }
+    out.size = out.bytes.size();
+    return out.size >= 8;
+}
+
+static const uint8_t* scanPattern(const Pattern& pat) {
+    if (!pGetGameBase || pat.size < 8) return nullptr;
+    uint8_t* base = reinterpret_cast<uint8_t*>(pGetGameBase());
+    if (!base) return nullptr;
+    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew > 0x100000) return nullptr;
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return nullptr;
+    IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    const size_t n = pat.size;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+        if (!(sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        uint8_t* start = base + sec[i].VirtualAddress;
+        size_t len = sec[i].Misc.VirtualSize ? sec[i].Misc.VirtualSize : sec[i].SizeOfRawData;
+        size_t off = 0;
+        while (off < len) {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (!VirtualQuery(start + off, &mbi, sizeof(mbi))) break;
+            const uintptr_t regionStart = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+            const uintptr_t regionEnd = regionStart + mbi.RegionSize;
+            const uintptr_t imageStart = reinterpret_cast<uintptr_t>(start);
+            const uintptr_t imageEnd = imageStart + len;
+            size_t next = off + mbi.RegionSize;
+            if (regionEnd <= imageStart + off) break;
+            if (mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
+                (mbi.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
+                uintptr_t cs = std::max(regionStart, imageStart + off);
+                uintptr_t ce = std::min(regionEnd, imageEnd);
+                if (ce > cs && ce - cs >= n) {
+                    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(cs);
+                    size_t m = static_cast<size_t>(ce - cs);
+                    size_t j = 0;
+                    while (j + n <= m) {
+                        const uint8_t* hit = static_cast<const uint8_t*>(memchr(ptr + j, pat.bytes[0], m - j - n + 1));
+                        if (!hit) break;
+                        size_t k = 1;
+                        for (; k < n; ++k)
+                            if (!pat.wild[k] && hit[k] != pat.bytes[k]) break;
+                        if (k == n) return hit;
+                        j = static_cast<size_t>(hit - ptr) + 1;
+                    }
+                }
+                if (ce >= imageEnd) break;
+                if (ce > off) next = static_cast<size_t>(ce - imageStart);
+            }
+            if (next <= off) break;
+            off = next;
+        }
+    }
+    return nullptr;
+}
+
+struct WStatDef {
+    const char* name;
+    const char* pattern;
+    int offsetAt;
+    int hopAt[3];
+};
+// Matches the 1.0.2.1 getters: weapon +0x28 -> item def, +0x28 -> stats holder, +0x68 -> stats block.
+static const WStatDef kWStatDefs[4] = {
+    {"accuracy_spread", "48 8B 46 28 48 8D 7C 24 48 BA 9F A4 80 C5 48 89 F9 48 8B 40 28 48 8B 40 68 C5 FA 10 70 24", 29, {3, 20, 24}},
+    {"recoil_accuracy_max", "48 8B 41 28 48 8D 7C 24 48 48 89 CE BA A7 41 85 64 48 89 F9 48 8B 40 28 48 8B 40 68 C5 FA 10 70 50", 32, {3, 23, 27}},
+    {"recoil_error_time", "48 8B 41 28 48 8D 7C 24 48 48 89 CE BA 24 91 78 FE 48 89 F9 48 8B 40 28 48 8B 40 68 C5 FA 10 70 54", 32, {3, 23, 27}},
+    {"recoil_recovery_rate", "48 8B 41 28 48 8D 7C 24 48 48 89 CE BA 87 56 E0 F2 48 89 F9 48 8B 40 28 48 8B 40 68 C5 FA 10 70 58", 32, {3, 23, 27}},
+};
+static const int kWStatCount = 4;
+static bool g_wstatDecoded = false;
+static bool g_wstatOk = false;
+static uint8_t* (*g_itemDefByHash)(uint32_t) = nullptr;
+static uint32_t g_wstatOffset[kWStatCount] = {};
+
+struct WStatOrig {
+    uint32_t weapon;
+    int stat;
+    float value;
+};
+static std::vector<WStatOrig> g_wstatOrig;
+
+static bool safeRead(uintptr_t addr, void* out, size_t n) {
+    if (addr < 0x10000 || !out || !n) return false;
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(addr), out, n, &got) && got == n;
+}
+static bool safeWrite(uintptr_t addr, const void* in, size_t n) {
+    if (addr < 0x10000 || !in || !n) return false;
+    SIZE_T wrote = 0;
+    return WriteProcessMemory(GetCurrentProcess(), reinterpret_cast<LPVOID>(addr), in, n, &wrote) && wrote == n;
+}
+static bool readableRange(uintptr_t addr, size_t n) {
+    if (addr < 0x10000) return false;
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(reinterpret_cast<LPCVOID>(addr), &mbi, sizeof(mbi))) return false;
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return false;
+    uintptr_t start = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    uintptr_t end = start + mbi.RegionSize;
+    return addr >= start && addr + n <= end;
+}
+
+static bool initWeaponStats() {
+    if (g_wstatDecoded) return g_wstatOk;
+    g_wstatDecoded = true;
+    g_wstatOk = false;
+    if (!pGetGameBase) {
+        logf("weapon stats: getGameBase export missing");
+        return false;
+    }
+    Pattern defPat;
+    if (!parsePattern("41 57 41 56 41 54 56 57 53 48 83 EC 28 85 C9 0F 84 ? ? ? ? 48 8B 15 ? ? ? ? 48 85 D2", defPat)) {
+        logf("weapon stats: bad item pattern");
+        return false;
+    }
+    const uint8_t* defMatch = scanPattern(defPat);
+    if (!defMatch) {
+        logf("weapon stats: item_def_by_hash pattern not found (unsupported build?)");
+        return false;
+    }
+    g_itemDefByHash = reinterpret_cast<uint8_t* (*)(uint32_t)>(const_cast<uint8_t*>(defMatch));
+    for (int i = 0; i < kWStatCount; ++i) {
+        Pattern p;
+        if (!parsePattern(kWStatDefs[i].pattern, p)) {
+            logf("weapon stats: bad pattern for %s", kWStatDefs[i].name);
+            return false;
+        }
+        const uint8_t* m = scanPattern(p);
+        if (!m) {
+            logf("weapon stats: %s pattern not found", kWStatDefs[i].name);
+            return false;
+        }
+        const int* hops = kWStatDefs[i].hopAt;
+        if (m[hops[0]] != 0x28 || m[hops[1]] != 0x28 || m[hops[2]] != 0x68) {
+            logf("weapon stats: %s getter has an unexpected layout", kWStatDefs[i].name);
+            return false;
+        }
+        const uint32_t off = m[kWStatDefs[i].offsetAt];
+        if (off < 0x10 || off > 0x100) {
+            logf("weapon stats: %s getter offset 0x%X looks wrong", kWStatDefs[i].name, off);
+            return false;
+        }
+        g_wstatOffset[i] = off;
+    }
+    g_wstatOk = true;
+    logf("weapon stats engine ready (item def at %p)", reinterpret_cast<void*>(g_itemDefByHash));
+    return true;
+}
+
+static uint8_t* statsOfWeapon(uint32_t weapon) {
+    if (!g_wstatOk || !g_itemDefByHash || !weapon) return nullptr;
+    uint8_t* def = g_itemDefByHash(weapon);
+    if (reinterpret_cast<uintptr_t>(def) < 0x10000) return nullptr;
+    if (!readableRange(reinterpret_cast<uintptr_t>(def) + 0x28, 8)) return nullptr;
+    uint64_t hop = 0;
+    if (!safeRead(reinterpret_cast<uintptr_t>(def) + 0x28, &hop, 8)) return nullptr;
+    if (hop < 0x10000 || !readableRange(static_cast<uintptr_t>(hop) + 0x68, 8)) return nullptr;
+    uint64_t stats = 0;
+    if (!safeRead(static_cast<uintptr_t>(hop) + 0x68, &stats, 8)) return nullptr;
+    if (stats < 0x10000 || !readableRange(static_cast<uintptr_t>(stats), 0x60)) return nullptr;
+    return reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(stats));
+}
+
+static void restoreWeaponStats(uint32_t statMask) {
+    if (g_wstatOrig.empty()) return;
+    std::vector<WStatOrig> keep;
+    keep.reserve(g_wstatOrig.size());
+    for (const WStatOrig& o : g_wstatOrig) {
+        if (!(statMask & (1u << o.stat))) {
+            keep.push_back(o);
+            continue;
+        }
+        uint8_t* stats = statsOfWeapon(o.weapon);
+        if (!stats || !safeWrite(reinterpret_cast<uintptr_t>(stats) + g_wstatOffset[o.stat], &o.value, sizeof(float)))
+            keep.push_back(o);
+    }
+    g_wstatOrig.swap(keep);
+}
+
+static bool setWeaponStat(uint32_t weapon, int stat, float value, bool* changed) {
+    uint8_t* stats = statsOfWeapon(weapon);
+    if (!stats) return false;
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(stats) + g_wstatOffset[stat];
+    bool known = false;
+    for (const WStatOrig& o : g_wstatOrig)
+        if (o.weapon == weapon && o.stat == stat) { known = true; break; }
+    if (!known) {
+        float cur = 0.0f;
+        if (!safeRead(addr, &cur, sizeof(float)) || !std::isfinite(cur)) return false;
+        g_wstatOrig.push_back({weapon, stat, cur});
+    }
+    if (!safeWrite(addr, &value, sizeof(float))) return false;
+    float back = 0.0f;
+    if (!safeRead(addr, &back, sizeof(float)) || back != value) return false;
+    if (changed) *changed = true;
+    return true;
+}
+
+// Restores everything and applies the current No Recoil / No Spread toggles to all known weapons.
+static bool applyWeaponStats(bool announce) {
+    restoreWeaponStats(0xFu);
+    if (!S.noRecoil && !S.noSpread) return true;
+    if (!initWeaponStats()) {
+        if (announce) notifyMsg("Weapon stats unavailable on this build (see ViceHook.log)",
+                                "Параметры оружия недоступны в этой сборке (см. ViceHook.log)");
+        return false;
+    }
+    std::vector<uint32_t> done;
+    bool any = false;
+    int weaponsHit = 0;
+    for (int gi = 0; gi < static_cast<int>(sizeof(kWeapons) / sizeof(kWeapons[0])); ++gi) {
+        const WeaponGroup& g = kWeapons[gi];
+        for (int wi = 0; wi < g.count; ++wi) {
+            const uint32_t key = g.weapons[wi].key;
+            if (std::find(done.begin(), done.end(), key) != done.end()) continue;
+            done.push_back(key);
+            bool hit = false;
+            if (S.noSpread) setWeaponStat(key, 0, 0.0f, &hit);
+            if (S.noRecoil) {
+                setWeaponStat(key, 1, 0.0f, &hit);
+                setWeaponStat(key, 2, 0.0f, &hit);
+                setWeaponStat(key, 3, 100.0f, &hit);
+            }
+            if (hit) { any = true; ++weaponsHit; }
+        }
+    }
+    if (!any) {
+        restoreWeaponStats(0xFu);
+        logf("weapon stats: no weapon stats block could be written");
+        if (announce) notifyMsg("Weapon stats could not be applied (see ViceHook.log)",
+                                "Не удалось применить параметры оружия (см. ViceHook.log)");
+        return false;
+    }
+    logf("weapon stats applied: recoil=%d spread=%d, %d weapon types, %u originals saved", S.noRecoil ? 1 : 0,
+         S.noSpread ? 1 : 0, weaponsHit, static_cast<unsigned>(g_wstatOrig.size()));
+    if (announce)
+        notifyf2("Weapon stats updated (No Recoil %s, No Spread %s)",
+                 "Параметры оружия обновлены (отдача %s, разброс %s)",
+                 S.noRecoil ? stateOn() : stateOff(), S.noSpread ? stateOn() : stateOff());
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Feature actions used by the menu
+// ---------------------------------------------------------------------------
+static void applyGod(bool on) {
+    Ped p = me();
+    if (!p.valid()) return;
+    ENTITY::SET_ENTITY_INVINCIBLE(p, on ? TRUE : FALSE);
+    ENTITY::SET_ENTITY_CAN_BE_DAMAGED(p, on ? FALSE : TRUE);
+}
+
+static void applyNoRagdoll(bool on) {
+    Ped p = me();
+    if (p.valid()) PED::SET_PED_CAN_RAGDOLL(p, on ? FALSE : TRUE);
+}
+
+static void applyInvisible(bool on) {
+    Ped p = me();
+    if (p.valid()) ENTITY::SET_ENTITY_VISIBLE(p, on ? FALSE : TRUE);
+}
+
+static void applyFocus(bool on) {
+    if (!on) return;
+    Ped p = me();
+    if (p.valid()) PLAYER::VI_CHARGE_SPECIAL_ABILITY(p, 0, 100.0f, TRUE, FALSE);
+}
+
+static void applyInfiniteStamina(bool on) {
+    if (!on) return;
+    Ped p = me();
+    if (existsEntity(p)) PED::_RESTORE_PED_STAMINA(p, 100.0f);
+}
+
+static void applyNoCops(bool on) {
+    Ped p = me();
+    if (!p.valid()) return;
+    if (on) {
+        if (!g_savedMaxWantedValid) {
+            g_savedMaxWanted = PLAYER::GET_MAX_WANTED_LEVEL();
+            if (g_savedMaxWanted < 1 || g_savedMaxWanted > 5) g_savedMaxWanted = 5;
+            g_savedMaxWantedValid = true;
+        }
+        PLAYER::SET_MAX_WANTED_LEVEL(0);
+        PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, TRUE);
+        PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+        PED::SET_CREATE_RANDOM_COPS(FALSE);
+    } else {
+        PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
+        PLAYER::SET_MAX_WANTED_LEVEL(g_savedMaxWantedValid ? g_savedMaxWanted : 5);
+        PED::SET_CREATE_RANDOM_COPS(TRUE);
+        g_savedMaxWantedValid = false;
+    }
+}
+
+static void applyDumberCops(bool on) {
+    Ped p = me();
+    if (p.valid()) PLAYER::SET_POLICE_IGNORE_PLAYER(p, on ? TRUE : FALSE);
+}
+
+static void applyNpcReactions(bool on) {
+    Ped p = me();
+    if (p.valid()) PLAYER::SET_EVERYONE_IGNORE_PLAYER(p, on ? TRUE : FALSE);
+}
+
+static void applyVehicleGod(bool on) {
+    Vehicle v = myVehicle();
+    if (!v.valid()) return;
+    ENTITY::SET_ENTITY_INVINCIBLE(v, on ? TRUE : FALSE);
+    VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, on ? FALSE : TRUE);
+    VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, on ? FALSE : TRUE);
+    VEHICLE::SET_DISABLE_VEHICLE_PETROL_TANK_DAMAGE(v, on ? TRUE : FALSE);
+}
+
+static void applySeatbelt(bool on) {
+    Ped p = me();
+    if (p.valid()) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, on ? 1 : 0);
+}
+
+static void applyInfiniteAmmo(bool on) {
+    Ped p = me();
+    if (p.valid()) WEAPON::SET_PED_INFINITE_AMMO_CLIP(p, on ? TRUE : FALSE);
+}
+
+static void applyPerfectAccuracy(bool on) {
+    Ped p = me();
+    if (!existsEntity(p)) return;
+    if (on) {
+        if (g_savedAccuracy < 0) {
+            g_savedAccuracy = PED::GET_PED_ACCURACY(p);
+            if (g_savedAccuracy < 0 || g_savedAccuracy > 100) g_savedAccuracy = 0;
+        }
+        PED::SET_PED_ACCURACY(p, 100);
+    } else {
+        PED::SET_PED_ACCURACY(p, g_savedAccuracy >= 0 ? g_savedAccuracy : 50);
+        g_savedAccuracy = -1;
+    }
+}
+
+static void applyGravity(int idx) {
+    S.gravity = clampi(idx, 0, 3);
+    MISC::SET_GRAVITY_LEVEL(S.gravity);
+}
+
+static void applyTimeScale(int idx) {
+    S.timeScaleIdx = ((idx % kTimeScaleCount) + kTimeScaleCount) % kTimeScaleCount;
+    MISC::SET_TIME_SCALE(kTimeScales[S.timeScaleIdx]);
+}
+
+static void applyVehiclePower(int idx) {
+    S.vehiclePower = ((idx % kVehPowerCount) + kVehPowerCount) % kVehPowerCount;
+    Vehicle v = myVehicle();
+    if (existsEntity(v)) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kVehPower[S.vehiclePower]);
+}
+
+static const char* vehPowerName(int idx) {
+    static const char* const ru[] = {"Обычная", "x2", "x5", "x10"};
+    idx = clampi(idx, 0, kVehPowerCount - 1);
+    return g_language == 1 ? ru[idx] : kVehPowerNames[idx];
+}
+
+static void applyNightVision(bool on, bool announce) {
+    if (on) {
+        GRAPHICS::SET_TRANSITION_TIMECYCLE_MODIFIER(static_cast<int>(joaat("EquipmentNightVision")), 0.0f);
+    } else {
+        GRAPHICS::CLEAR_TIMECYCLE_MODIFIER();
+    }
+    if (announce) notifyf2("Night Vision: %s", "Ночное зрение: %s", on ? stateOn() : stateOff());
+}
+
+static void applyThermal(bool on, bool announce) {
+    GRAPHICS::_0xC9A1158E603136A2(on ? TRUE : FALSE);
+    if (announce) notifyf2("Thermal Vision: %s", "Тепловизор: %s", on ? stateOn() : stateOff());
+}
+
+static void healPlayer() {
+    Ped p = me();
+    if (!existsEntity(p)) return;
+    const int maxHp = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+    if (maxHp > 0) ENTITY::SET_ENTITY_HEALTH(p, maxHp, Ped{}, FALSE, FALSE);
+    notifyMsg("Player healed", "Игрок вылечен");
+}
+
+static void repairCurrentVehicle(bool quiet) {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        if (!quiet) notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    VEHICLE::SET_VEHICLE_FIXED(v);
+    VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 1000.0f);
+    VEHICLE::SET_VEHICLE_BODY_HEALTH(v, 1000.0f);
+    VEHICLE::SET_VEHICLE_PETROL_TANK_HEALTH(v, 1000.0f);
+    VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.0f);
+    if (!quiet) notifyMsg("Vehicle repaired", "Транспорт отремонтирован");
+}
+
+static void boostCurrentVehicle() {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    const float speed = ENTITY::GET_ENTITY_SPEED(v);
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, speed + 30.0f, FALSE);
+    notifyMsg("Vehicle boosted (+30)", "Транспорт ускорен (+30)");
+}
+
+static void flipCurrentVehicle() {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    const Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
+    ENTITY::SET_ENTITY_ROTATION(v, vec3(0.0f, 0.0f, r.z), 2, TRUE);
+    notifyMsg("Vehicle flipped upright", "Транспорт перевёрнут на колёса");
+}
+
+static void deleteLastSpawnedVehicle() {
+    if (!existsEntity(g_lastSpawned)) {
+        notifyMsg("No spawned vehicle to delete", "Нет заспавненного транспорта для удаления");
+        g_lastSpawned = Entity{};
+        return;
+    }
+    if (sameEntity(g_lastSpawned, myVehicle())) {
+        notifyMsg("Exit the spawned vehicle first", "Сначала выйдите из заспавненного транспорта");
+        return;
+    }
+    Entity e = g_lastSpawned;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
+    ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&e));
+    g_lastSpawned = Entity{};
+    notifyMsg("Last spawned vehicle deleted", "Последний заспавненный транспорт удалён");
+}
+
+static void setRunSpeedIndexDelta(int delta) {
+    S.runSpeed = clampf(S.runSpeed + 0.25f * delta, 1.0f, 3.0f);
+    S.runSpeed = std::round(S.runSpeed * 4.0f) / 4.0f;
+    Ped p = me();
+    if (p.valid()) PED::SET_PED_MOVE_RATE_OVERRIDE(p, S.runSpeed);
+}
+
+static void setFlySpeedDelta(int delta) {
+    S.flySpeed = clampf(S.flySpeed + 5.0f * delta, 5.0f, 150.0f);
+}
+
+static void setWantedStars(int stars) {
+    stars = clampi(stars, 0, 5);
+    S.wanted = stars;
+    Ped p = me();
+    if (!p.valid()) return;
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    if (stars > 0) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, stars);
+    if (S.noCops && stars > 0)
+        notifyf2("Wanted level set to %d, but No Cops keeps clearing it",
+                 "Розыск установлен на %d, но «Без полиции» сразу его сбрасывает", stars);
+    else if (stars == 0) notifyMsg("Wanted level cleared", "Розыск сброшен");
+    else notifyf2("Wanted level set to %d", "Уровень розыска: %d", stars);
+}
+
+// --- Good deeds -------------------------------------------------------------
+static bool readGoodDeeds(float* out) {
+    const int raw = PLAYER::_0x8E7E5529D775CC9F(static_cast<int>(0x2FE5AF54));
+    float f = 0.0f;
+    std::memcpy(&f, &raw, sizeof(float));
+    if (!std::isfinite(f) || f < -1000000.0f || f > 1000000.0f) return false;
+    *out = f;
+    return true;
+}
+
+static void applyGoodDeeds(bool on) {
+    g_deedBaselineValid = false;
+    g_deedBaseline = 0.0f;
+    if (on) {
+        float f = 0.0f;
+        if (readGoodDeeds(&f)) {
+            g_deedBaselineValid = true;
+            g_deedBaseline = f;
+            logf("good deeds baseline = %.4f", f);
+        } else {
+            logf("good deeds baseline could not be read yet");
+        }
+    }
+}
+

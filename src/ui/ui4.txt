@@ -1,0 +1,226 @@
+static void settingsTouched() {
+    if (C.autoSave) saveConfig();
+}
+
+static void changeLanguage(int idx) {
+    idx = clampi(idx, 0, 1);
+    if (C.language == idx && g_language == idx) return;
+    C.language = idx;
+    g_language = idx;
+    g_pageNeedsRebuild = true;
+    settingsTouched();
+    notifyMsg("Language: English", "Язык: Русский");
+}
+
+static PagePtr pageKeybinds() {
+    ensureBindsInitialized();
+    auto p = std::make_shared<Page>();
+    p->title = L("Keybinds", "Клавиши");
+    p->rows.push_back(makeInfo(
+        L("Bound keys", "Назначено клавиш"),
+        L("Keys are stored in ViceCheats.ini and work while the menu is closed. Nothing is bound by default.",
+          "Клавиши хранятся в ViceCheats.ini и работают при закрытом меню. По умолчанию ничего не назначено."),
+        []() -> std::string {
+            int n = 0;
+            for (const BindEntry& b : g_binds)
+                if (b.vk > 0) ++n;
+            return std::to_string(n) + " / " + std::to_string(g_binds.size());
+        }));
+    p->rows.push_back(makeAction(
+        L("Reset All Keybinds", "Сбросить все клавиши"),
+        L("Removes every assigned key. The player can bind them again at any time.",
+          "Убирает все назначенные клавиши. Их можно назначить заново в любой момент."),
+        []() {
+            resetAllBinds();
+            notifyMsg("All keybinds cleared", "Все клавиши сброшены");
+        }));
+    for (int i = 0; i < static_cast<int>(g_binds.size()); ++i) {
+        const BindEntry& b = g_binds[static_cast<size_t>(i)];
+        Row r;
+        r.kind = RowKind::Action;
+        r.label = L(b.en, b.ru);
+        r.desc = b.toggle
+                     ? L("ENTER: assign a key — it will toggle this feature while the menu is closed. ESC cancels, DELETE clears.",
+                         "ENTER: назначить клавишу — она будет переключать функцию при закрытом меню. ESC — отмена, DELETE — очистить.")
+                     : L("ENTER: assign a key — it will run this action while the menu is closed. ESC cancels, DELETE clears.",
+                         "ENTER: назначить клавишу — она будет выполнять действие при закрытом меню. ESC — отмена, DELETE — очистить.");
+        r.valueFn = [i]() { return vkName(g_binds[static_cast<size_t>(i)].vk); };
+        r.action = [i]() {
+            g_captureBind = i;
+            clearPendingHits();
+        };
+        p->rows.push_back(std::move(r));
+    }
+    return p;
+}
+
+static PagePtr pageAbout() {
+    auto p = std::make_shared<Page>();
+    p->title = L("About", "О меню");
+    p->rows.push_back(makeInfo(
+        L("ViceCheats", "ViceCheats"),
+        L("Dark-edition trainer for GTA VI (Xbox build 1.0.2.1) with animated UI and keybinds.",
+          "Трейнер в тёмной теме для GTA VI (сборка Xbox 1.0.2.1) с анимациями и назначаемыми клавишами."),
+        []() -> std::string { return std::string("v") + kMenuVersion; }));
+    p->rows.push_back(makeInfo(
+        L("Author", "Автор"),
+        L("Redesign, new features, localisation and settings by vunya100.",
+          "Редизайн, новые функции, локализация и настройки — vunya100."),
+        []() -> std::string { return "vunya100"; }));
+    p->rows.push_back(makeInfo(
+        L("ViceHook version", "Версия ViceHook"),
+        L("Runtime version reported by ViceHook.dll.", "Версия, которую сообщает ViceHook.dll."),
+        []() -> std::string {
+            if (!pGetHookVersion) return L("unknown", "неизвестно");
+            const uint32_t v = pGetHookVersion();
+            char b[32];
+            std::snprintf(b, sizeof(b), "%u.%u.%u", (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
+            return b;
+        }));
+    p->rows.push_back(makeInfo(
+        L("Game build", "Сборка игры"),
+        L("Game version signature reported by ViceHook (expected 1.0.2.1).",
+          "Сигнатура версии игры от ViceHook (ожидается 1.0.2.1)."),
+        []() -> std::string {
+            if (!pGetGameVersion) return L("unknown", "неизвестно");
+            char b[32];
+            std::snprintf(b, sizeof(b), "0x%08X", pGetGameVersion());
+            return b;
+        }));
+    p->rows.push_back(makeInfo(
+        L("Themes", "Темы"),
+        L("Number of built-in dark colour themes.", "Количество встроенных тёмных тем."),
+        []() -> std::string { return std::to_string(kThemeCount); }));
+    p->rows.push_back(makeInfo(
+        L("Settings file", "Файл настроек"),
+        L("Settings, keybinds and saved locations are stored next to ViceCheats.asi as ViceCheats.ini.",
+          "Настройки, клавиши и сохранённые места хранятся рядом с ViceCheats.asi в файле ViceCheats.ini."),
+        []() -> std::string { return "ViceCheats.ini"; }));
+    p->rows.push_back(makeInfo(
+        L("Keybinds", "Клавиши"),
+        L("F1 opens and closes the menu. UP/DOWN move, LEFT/RIGHT change, ENTER selects, ESC goes back. Custom keys are assigned in Settings -> Keybinds.",
+          "F1 открывает и закрывает меню. ВВЕРХ/ВНИЗ — выбор, ВЛЕВО/ВПРАВО — изменить, ENTER — выбрать, ESC — назад. Свои клавиши назначаются в «Настройки -> Клавиши»."),
+        []() -> std::string { return L("F1 (fixed)", "F1 (фиксировано)"); }));
+    return p;
+}
+
+static PagePtr pageSettings() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Settings", "Настройки");
+    p->rows.push_back(makeChoice(
+        L("Language", "Язык"),
+        L("Interface and notification language: English or Russian.",
+          "Язык интерфейса и уведомлений: English или Русский."),
+        []() -> std::string { return C.language == 1 ? "Русский" : "English"; },
+        [](int d) { changeLanguage(C.language + d); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Theme", "Тема"),
+        std::string(L("Dark colour theme of the menu. Built-in themes: ",
+                      "Тёмная цветовая тема меню. Встроенных тем: ")) +
+            std::to_string(kThemeCount) + ".",
+        []() -> std::string { return themeName(C.theme); },
+        [](int d) {
+            C.theme = ((C.theme + d) % kThemeCount + kThemeCount) % kThemeCount;
+            settingsTouched();
+            notifyf2("Theme: %s", "Тема: %s", themeName(C.theme));
+        },
+        "NEW"));
+    p->rows.push_back(makeChoice(
+        L("UI Scale", "Масштаб интерфейса"),
+        L("Size of the menu on screen: small, normal or large.",
+          "Размер меню на экране: мелкий, обычный или крупный."),
+        []() -> std::string { return uiScaleName(C.uiScale); },
+        [](int d) {
+            C.uiScale = clampi(C.uiScale + d, 0, 2);
+            settingsTouched();
+            notifyf2("UI scale: %s", "Масштаб интерфейса: %s", uiScaleName(C.uiScale));
+        },
+        "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Menu Opacity", "Прозрачность меню"),
+        L("Background opacity of the menu card: 85%, 92% or 100%.",
+          "Прозрачность фона карточки меню: 85%, 92% или 100%."),
+        []() -> std::string { return opacityName(C.opacity); },
+        [](int d) {
+            C.opacity = clampi(C.opacity + d, 0, 2);
+            settingsTouched();
+            notifyf2("Menu opacity: %s", "Прозрачность меню: %s", opacityName(C.opacity));
+        },
+        "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Dim Background", "Затемнять фон"),
+        L("Darkens the game behind the open menu so it is easier to read.",
+          "Затемняет игру за открытым меню, чтобы текст читался легче."),
+        &C.dimBackground,
+        [](bool on) -> bool {
+            settingsTouched();
+            notifyf2("Dim background: %s", "Затемнение фона: %s", on ? stateOn() : stateOff());
+            return false;
+        },
+        "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Animations", "Анимации"),
+        L("Smooth highlight glide, page transitions and fade-in. Turn off for the lightest possible drawing.",
+          "Плавное скольжение выделения, переходы страниц и появление. Выключите для максимально лёгкой отрисовки."),
+        &C.animations, [](bool) -> bool { settingsTouched(); return true; }, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Header Clock", "Часы в шапке"),
+        L("Shows the in-game clock and page counter in the header.",
+          "Показывает игровые часы и номер пункта в шапке меню."),
+        &C.showClock, [](bool) -> bool { settingsTouched(); return true; }));
+    p->rows.push_back(makeToggle(
+        L("Show NEW Badges", "Показывать метки NEW"),
+        L("Shows the NEW badge next to freshly added features.",
+          "Показывает метку NEW рядом с новыми функциями."),
+        &C.showBadges, [](bool) -> bool { settingsTouched(); return true; }));
+    p->rows.push_back(makeToggle(
+        L("Coords & Speed HUD", "HUD координат и скорости"),
+        L("Shows clock, coordinates, heading and speed in the corner while the menu is closed.",
+          "Показывает часы, координаты, курс и скорость в углу, когда меню закрыто."),
+        &C.showHud,
+        [](bool on) -> bool {
+            g_hudValid = false;
+            settingsTouched();
+            notifyf2("Coords & Speed HUD: %s", "HUD координат и скорости: %s", on ? stateOn() : stateOff());
+            return false;
+        },
+        "NEW"));
+    p->rows.push_back(makeSub(
+        L("Keybinds", "Клавиши"),
+        L("Assign any key to a toggle or action. Nothing is bound by default.",
+          "Назначьте любую клавишу на переключатель или действие. По умолчанию ничего не назначено."),
+        pageKeybinds, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Auto-save", "Автосохранение"),
+        L("Automatically writes ViceCheats.ini when settings change or the menu closes.",
+          "Автоматически сохраняет ViceCheats.ini при изменении настроек и закрытии меню."),
+        &C.autoSave, [](bool on) -> bool {
+            if (on) saveConfig();
+            return true;
+        }));
+    p->rows.push_back(makeAction(
+        L("Save Settings Now", "Сохранить настройки"),
+        L("Writes the current settings to ViceCheats.ini right now.",
+          "Сразу записывает текущие настройки в ViceCheats.ini."),
+        []() {
+            if (saveConfig()) notifyMsg("Settings saved to ViceCheats.ini", "Настройки сохранены в ViceCheats.ini");
+            else notifyMsg("Could not save settings (see ViceHook.log)", "Не удалось сохранить настройки (см. ViceHook.log)");
+        }));
+    p->rows.push_back(makeAction(
+        L("Reset Settings", "Сбросить настройки"),
+        L("Restores default theme, language, scale, animations and UI toggles (keybinds are kept).",
+          "Сбрасывает тему, язык, масштаб, анимации и переключатели интерфейса (клавиши сохраняются)."),
+        []() {
+            resetUiConfig();
+            g_pageNeedsRebuild = true;
+            g_hudValid = false;
+            saveConfig();
+            notifyMsg("Settings reset to defaults", "Настройки сброшены к стандартным");
+        }));
+    p->rows.push_back(makeSub(
+        L("About ViceCheats", "О ViceCheats"),
+        L("Version, authors, ViceHook and game build information.",
+          "Версия, авторы, сведения о ViceHook и сборке игры."),
+        pageAbout));
+    return p;
+}

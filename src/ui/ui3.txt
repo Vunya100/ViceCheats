@@ -1,0 +1,338 @@
+static const char* const kGravityNamesEn[] = {"Normal (0)", "Low (1)", "Very low (2)", "Zero gravity (3)"};
+static const char* const kGravityNamesRu[] = {"Обычная (0)", "Низкая (1)", "Очень низкая (2)", "Невесомость (3)"};
+static const int kGravityCount = 4;
+
+static const char* gravityName(int i) {
+    i = clampi(i, 0, kGravityCount - 1);
+    return g_language == 1 ? kGravityNamesRu[i] : kGravityNamesEn[i];
+}
+static const char* timeScaleName(int i) {
+    i = ((i % kTimeScaleCount) + kTimeScaleCount) % kTimeScaleCount;
+    return kTimeScaleNames[i];
+}
+
+static PagePtr pageWorld() {
+    auto p = std::make_shared<Page>();
+    p->title = L("World & NPC", "Мир и NPC");
+    p->rows.push_back(makeToggle(
+        L("Dumb People", "Тупые NPC"),
+        L("Ambient NPCs ignore events and stop reacting to the world around them.",
+          "Окружающие NPC игнорируют события и перестают реагировать на происходящее."),
+        &S.dumbPeople));
+    p->rows.push_back(makeToggle(
+        L("Disable NPC Reactions", "Отключить реакцию NPC"),
+        L("Everyone ignores the player: NPCs and traffic do not react to you.",
+          "Все игнорируют игрока: NPC и транспорт не реагируют на вас."),
+        &S.npcReactionsOff, [](bool on) -> bool { applyNpcReactions(on); return true; }));
+    p->rows.push_back(makeToggle(
+        L("Peds Flee", "NPC убегают"),
+        L("All random pedestrians run away from the player while active.",
+          "Все случайные прохожие убегают от игрока, пока режим включён."),
+        &S.pedsFlee, {}, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("No Pedestrians", "Без пешеходов"),
+        L("Drops the ambient pedestrian density to zero while active.",
+          "Снижает плотность случайных пешеходов до нуля."),
+        &S.noPeds, {}, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("No Traffic", "Без транспорта"),
+        L("Drops traffic, parked cars, trains and boats to zero while active.",
+          "Убирает случайный транспорт, припаркованные авто, поезда и лодки."),
+        &S.noTraffic, {}, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Clear Area", "Очистить область"),
+        L("Removes peds and vehicles within 40 m around the player.",
+          "Убирает пешеходов и транспорт в радиусе 40 м вокруг игрока."),
+        []() { clearAreaAround(); }));
+    p->rows.push_back(makeAction(
+        L("Explosion Ahead", "Взрыв впереди"),
+        L("Detonates a grenade-style explosion 8 m in front of the player or vehicle.",
+          "Устраивает взрыв на 8 м впереди игрока или транспорта."),
+        []() { explosionAhead(); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Gravity", "Гравитация"),
+        L("World gravity level. Default is Normal; restored to Normal when the menu unloads.",
+          "Уровень гравитации мира. По умолчанию «Обычная»; сбрасывается при выгрузке меню."),
+        []() -> std::string { return gravityName(S.gravity); },
+        [](int d) {
+            applyGravity(S.gravity + d);
+            notifyf2("Gravity: %s", "Гравитация: %s", gravityName(S.gravity));
+        },
+        "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Game Speed", "Скорость игры"),
+        L("Time scale of the whole game: 0.5x slow motion up to 2x fast forward.",
+          "Масштаб времени всей игры: от замедления 0.5x до ускорения 2x."),
+        []() -> std::string { return timeScaleName(S.timeScaleIdx); },
+        [](int d) {
+            applyTimeScale(S.timeScaleIdx + d);
+            notifyf2("Game speed: %s", "Скорость игры: %s", timeScaleName(S.timeScaleIdx));
+        },
+        "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Night Vision", "Ночное зрение"),
+        L("Turns on the night vision screen filter.", "Включает экранный фильтр ночного зрения."),
+        &S.nightVision, [](bool on) -> bool { return setNightVisionState(on); }));
+    p->rows.push_back(makeToggle(
+        L("Thermal Vision", "Тепловизор"),
+        L("Turns on the thermal (see-through) screen filter.", "Включает экранный фильтр тепловизора."),
+        &S.thermalVision, [](bool on) -> bool { return setThermalState(on); }));
+    return p;
+}
+
+static PagePtr pageWeather() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Weather", "Погода");
+    p->rows.push_back(makeToggle(
+        L("Lock Weather", "Закрепить погоду"),
+        L("Keeps the current weather active until this is turned off.",
+          "Удерживает выбранную погоду, пока режим не будет выключен."),
+        &S.keepWeather,
+        [](bool on) -> bool {
+            if (on) {
+                if (g_currentWeather.empty()) g_currentWeather = "sunny";
+                setWeatherName(g_currentWeather.c_str(), false);
+            }
+            return true;
+        }));
+    p->rows.push_back(makeChoice(
+        L("Weather", "Погода"),
+        L("Quick weather presets. Selecting one also locks the weather.",
+          "Быстрые пресеты погоды. Выбор пресета также закрепляет погоду."),
+        []() -> std::string { return quickWeatherName(S.weatherIdx); },
+        [](int d) { setQuickWeather(S.weatherIdx + d); }));
+    p->rows.push_back(makeSub(
+        L("All Weather Types", "Все типы погоды"),
+        L("Browse all 167 weather presets available in build 1.0.2.1.",
+          "Все 167 пресетов погоды, доступных в сборке 1.0.2.1."),
+        pageAllWeathers, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Rain", "Дождь"),
+        L("Rain intensity.", "Интенсивность дождя."),
+        []() -> std::string { return rainName(S.rainIdx); },
+        [](int d) { setRain(S.rainIdx + d); }));
+    p->rows.push_back(makeChoice(
+        L("Wind", "Ветер"),
+        L("Wind speed.", "Скорость ветра."),
+        []() -> std::string { return windName(S.windIdx); },
+        [](int d) { setWind(S.windIdx + d); }));
+    p->rows.push_back(makeChoice(
+        L("Wind Direction", "Направление ветра"),
+        L("Direction the wind blows from (8 compass points).",
+          "Направление, откуда дует ветер (8 румбов)."),
+        []() -> std::string { return windDirName(S.windDirIdx); },
+        [](int d) { setWindDir(S.windDirIdx + d); }, "NEW"));
+    p->rows.push_back(makeChoice(
+        L("Waves", "Волны"),
+        L("Ocean wave strength.", "Сила океанских волн."),
+        []() -> std::string { return wavesName(S.wavesIdx); },
+        [](int d) { setWaves(S.wavesIdx + d); }));
+    p->rows.push_back(makeAction(
+        L("Lightning Flash", "Вспышка молнии"),
+        L("Forces a lightning flash at the player's position.", "Вызывает вспышку молнии у игрока."),
+        []() {
+            MISC::FORCE_LIGHTNING_FLASH();
+            notifyMsg("Lightning flash", "Вспышка молнии");
+        }));
+    p->rows.push_back(makeAction(
+        L("Reset Weather", "Сбросить погоду"),
+        L("Clears the weather lock and returns to the natural weather cycle.",
+          "Снимает закрепление погоды и возвращает обычный цикл."),
+        []() { normalWeather(); }));
+    return p;
+}
+
+static PagePtr pageAllWeathers() {
+    auto p = std::make_shared<Page>();
+    p->title = L("All Weather Types", "Все типы погоды");
+    for (int i = 0; i < kAllWeatherCount; ++i) {
+        const char* name = kAllWeathers[i];
+        p->rows.push_back(makeAction(
+            name,
+            L("Sets this weather preset and locks it in place.",
+              "Устанавливает этот пресет погоды и закрепляет его."),
+            [name]() {
+                S.keepWeather = true;
+                setWeatherName(name, true);
+            }));
+    }
+    return p;
+}
+
+static PagePtr pageTime() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Time", "Время");
+    p->rows.push_back(makeChoice(
+        L("Hour", "Часы"),
+        L("Set the hour of the in-game clock.", "Установите час игровых часов."),
+        []() -> std::string {
+            char b[16];
+            std::snprintf(b, sizeof(b), "%02d:00", S.hour);
+            return b;
+        },
+        [](int d) {
+            S.hour = ((S.hour + d) % 24 + 24) % 24;
+            applyGameTime(S.hour, S.minute, false);
+        }));
+    p->rows.push_back(makeChoice(
+        L("Minute", "Минуты"),
+        L("Set the minute of the in-game clock in 5-minute steps.",
+          "Установите минуты игровых часов с шагом 5 минут."),
+        []() -> std::string {
+            char b[16];
+            std::snprintf(b, sizeof(b), ": %02d", S.minute);
+            return b;
+        },
+        [](int d) {
+            int step = S.minute / 5;
+            step = ((step + d) % 12 + 12) % 12;
+            S.minute = step * 5;
+            applyGameTime(S.hour, S.minute, false);
+        }));
+    p->rows.push_back(makeAction(
+        L("Apply Time", "Применить время"),
+        L("Applies the selected hour and minute to the game clock.",
+          "Применяет выбранные часы и минуты к игровым часам."),
+        []() { applyGameTime(S.hour, S.minute, true); }));
+    p->rows.push_back(makeToggle(
+        L("Freeze Time", "Заморозить время"),
+        L("Pauses the in-game clock at the selected time.",
+          "Останавливает игровые часы на выбранном времени."),
+        &S.freezeTime,
+        [](bool on) -> bool {
+            if (on) {
+                applyGameTime(S.hour, S.minute, false);
+                CLOCK::PAUSE_CLOCK(TRUE, TRUE);
+            } else {
+                CLOCK::PAUSE_CLOCK(FALSE, FALSE);
+            }
+            return true;
+        },
+        "NEW"));
+    p->rows.push_back(makeAction(
+        L("Morning (08:00)", "Утро (08:00)"),
+        L("Jump to 08:00 in the morning.", "Перевести часы на 08:00 утра."),
+        []() { applyGameTime(8, 0, true); }));
+    p->rows.push_back(makeAction(
+        L("Noon (12:00)", "Полдень (12:00)"),
+        L("Jump to midday.", "Перевести часы на полдень."),
+        []() { applyGameTime(12, 0, true); }));
+    p->rows.push_back(makeAction(
+        L("Evening (20:00)", "Вечер (20:00)"),
+        L("Jump to 20:00 in the evening.", "Перевести часы на 20:00 вечера."),
+        []() { applyGameTime(20, 0, true); }));
+    p->rows.push_back(makeAction(
+        L("Midnight (00:00)", "Полночь (00:00)"),
+        L("Jump to midnight.", "Перевести часы на полночь."),
+        []() { applyGameTime(0, 0, true); }));
+    p->rows.push_back(makeAction(
+        L("+1 Hour", "+1 час"),
+        L("Move the in-game clock one hour forward.", "Перевести игровые часы на час вперёд."),
+        []() { addTime(1, 0); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("+10 Minutes", "+10 минут"),
+        L("Move the in-game clock ten minutes forward.", "Перевести игровые часы на 10 минут вперёд."),
+        []() { addTime(0, 10); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("-10 Minutes", "-10 минут"),
+        L("Move the in-game clock ten minutes back.", "Перевести игровые часы на 10 минут назад."),
+        []() { addTime(0, -10); }, "NEW"));
+    return p;
+}
+
+static PagePtr pageMoney() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Money", "Деньги");
+    p->rows.push_back(makeInfo(
+        L("Wallet Balance", "Баланс кошелька"),
+        L("Current cash in the player's wallet. ENTER refreshes it.",
+          "Текущие наличные в кошельке игрока. ENTER — обновить."),
+        []() -> std::string { return formatMoney(cashBalance()); },
+        []() {
+            const int v = cashBalance();
+            if (v >= 0) {
+                g_cash = v;
+                g_lastCash = v;
+                g_haveCashBaseline = true;
+            }
+            notifyf2("Wallet: %s", "Кошелёк: %s", formatMoney(v).c_str());
+        }));
+    p->rows.push_back(makeAction(
+        L("Add $250,000", "Добавить $250,000"),
+        L("Adds one story cash stack (+$250,000) to the wallet.",
+          "Добавляет в кошелёк одну порцию наличных (+$250,000)."),
+        []() { giveCash(1); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Add $1,000,000", "Добавить $1,000,000"),
+        L("Adds four story cash stacks (+$1,000,000) to the wallet.",
+          "Добавляет в кошелёк четыре порции наличных (+$1,000,000)."),
+        []() { giveCash(4); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Add $5,000,000", "Добавить $5,000,000"),
+        L("Adds twenty story cash stacks (+$5,000,000) to the wallet (stops at the wallet cap).",
+          "Добавляет двадцать порций наличных (+$5,000,000) в кошелёк (до лимита кошелька)."),
+        []() { giveCash(20); }, "NEW"));
+    p->rows.push_back(makeToggle(
+        L("Cash Multiplier", "Множитель наличных"),
+        L("Every natural increase of the wallet (jobs, pickups) adds a +$250,000 bonus.",
+          "Каждое естественное пополнение кошелька (работа, подбор) добавляет бонус +$250,000."),
+        &S.cashMultiplier, {}, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Refresh Balance", "Обновить баланс"),
+        L("Reads the wallet balance again.", "Повторно считывает баланс кошелька."),
+        []() {
+            const int v = cashBalance();
+            g_cash = v;
+            if (v >= 0) {
+                g_lastCash = v;
+                g_haveCashBaseline = true;
+            }
+            notifyf2("Wallet: %s", "Кошелёк: %s", formatMoney(v).c_str());
+        }));
+    return p;
+}
+
+static PagePtr pageTeleport() {
+    auto p = std::make_shared<Page>();
+    p->title = L("Teleport", "Телепорт");
+    p->rows.push_back(makeAction(
+        L("Teleport to Waypoint", "Телепорт к точке маршрута"),
+        L("Set a waypoint on the map, then teleport there safely.",
+          "Поставьте точку маршрута на карте и безопасно телепортируйтесь туда."),
+        []() { startWaypointTeleport(); }));
+    p->rows.push_back(makeAction(
+        L("Return to Previous Spot", "Вернуться на прошлое место"),
+        L("Teleport back to the spot you were at before the last waypoint jump.",
+          "Вернуться туда, где вы были до последнего телепорта."),
+        []() { returnToPreviousSpot(); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Cancel Teleport", "Отменить телепорт"),
+        L("Stops a teleport that is still in progress.", "Останавливает незавершённый телепорт."),
+        []() { cancelTeleport(); }));
+    p->rows.push_back(makeChoice(
+        L("Saved Location Slot", "Слот сохранённого места"),
+        L("Choose one of three slots for saving and teleporting. Stored in ViceCheats.ini.",
+          "Выберите один из трёх слотов для сохранения и телепорта. Хранятся в ViceCheats.ini."),
+        []() -> std::string { return locSlotName(g_slotSel); },
+        [](int d) {
+            g_slotSel = ((g_slotSel + d) % 3 + 3) % 3;
+            notifyf2("Location slot: %d", "Слот места: %d", g_slotSel + 1);
+        }, "NEW"));
+    p->rows.push_back(makeInfo(
+        L("Slot Coordinates", "Координаты слота"),
+        L("Position currently stored in the selected slot.",
+          "Позиция, сохранённая в выбранном слоте."),
+        []() -> std::string { return locSlotCoords(g_slotSel); }));
+    p->rows.push_back(makeAction(
+        L("Save Current Location", "Сохранить текущее место"),
+        L("Stores your current position in the selected slot.",
+          "Сохраняет вашу текущую позицию в выбранный слот."),
+        []() { saveLocationSlot(g_slotSel); }, "NEW"));
+    p->rows.push_back(makeAction(
+        L("Teleport to Saved Location", "Телепорт к сохранённому месту"),
+        L("Teleports to the position stored in the selected slot.",
+          "Телепортирует к позиции, сохранённой в выбранном слоте."),
+        []() { teleportToSavedSlot(g_slotSel); }, "NEW"));
+    return p;
+}
+

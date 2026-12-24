@@ -1,0 +1,706 @@
+// ---------------------------------------------------------------------------
+// Shared feature helpers: used by both menu rows and key bindings so a
+// bound key behaves exactly like pressing ENTER on the matching row.
+// ---------------------------------------------------------------------------
+static bool setNoclipState(bool on) {
+    S.noclip = on;
+    if (on) {
+        if (S.flyVehicle) {
+            S.flyVehicle = false;
+            stopFlyVehicle();
+        }
+        startNoclip();
+        notifyMsg("Noclip: W/S move, SPACE/CTRL up/down, SHIFT faster",
+                  "Ноклип: W/S — движение, SPACE/CTRL — вверх/вниз, SHIFT — быстрее");
+    } else {
+        stopNoclip();
+        notifyMsg("Noclip: OFF", "Ноклип: ВЫКЛ");
+    }
+    return false;  // custom notice shown above
+}
+
+static bool setFlyVehicleState(bool on) {
+    S.flyVehicle = on;
+    if (on) {
+        if (S.noclip) {
+            S.noclip = false;
+            stopNoclip();
+        }
+        if (!existsEntity(myVehicle()))
+            notifyMsg("Fly Vehicle: get into a vehicle first", "Полёт транспорта: сначала сядьте в транспорт");
+        else
+            notifyMsg("Fly Vehicle: hold W/S along the camera, SHIFT to boost",
+                      "Полёт транспорта: W/S по камере, SHIFT — ускорение");
+    } else {
+        stopFlyVehicle();
+        notifyMsg("Fly Vehicle: OFF", "Полёт транспорта: ВЫКЛ");
+    }
+    return false;
+}
+
+static bool setNoRecoilState(bool on) {
+    S.noRecoil = on;
+    if (!applyWeaponStats(true)) {
+        S.noRecoil = false;
+        restoreWeaponStats(0xFu);
+        return false;
+    }
+    return true;
+}
+
+static bool setNoSpreadState(bool on) {
+    S.noSpread = on;
+    if (!applyWeaponStats(true)) {
+        S.noSpread = false;
+        restoreWeaponStats(0xFu);
+        return false;
+    }
+    return true;
+}
+
+static bool setNightVisionState(bool on) {
+    S.nightVision = on;
+    if (on) {
+        if (S.thermalVision) {
+            S.thermalVision = false;
+            applyThermal(false, false);
+        }
+        applyNightVision(true, false);
+    } else {
+        applyNightVision(false, false);
+    }
+    return true;
+}
+
+static bool setThermalState(bool on) {
+    S.thermalVision = on;
+    if (on) {
+        if (S.nightVision) {
+            S.nightVision = false;
+            applyNightVision(false, false);
+        }
+        applyThermal(true, false);
+    } else {
+        applyThermal(false, false);
+    }
+    return true;
+}
+
+static bool setDrunkState(bool on) {
+    S.drunkMode = on;
+    Ped p = me();
+    if (existsEntity(p)) PED::_SET_PED_DRUNKNESS(p, on ? TRUE : FALSE, on ? 0.6f : 0.0f);
+    return true;
+}
+
+static bool setFreezeState(bool on) {
+    S.freezePosition = on;
+    if (!on) {
+        if (existsEntity(g_frozenEntity)) ENTITY::FREEZE_ENTITY_POSITION(g_frozenEntity, FALSE);
+        Entity mv = mover();
+        if (existsEntity(mv) && !sameEntity(mv, g_frozenEntity)) ENTITY::FREEZE_ENTITY_POSITION(mv, FALSE);
+        g_frozenEntity = Entity{};
+        return true;
+    }
+    Entity mv = mover();
+    if (!existsEntity(mv)) return false;
+    g_frozenEntity = mv;
+    ENTITY::FREEZE_ENTITY_POSITION(mv, TRUE);
+    return true;
+}
+
+static bool setInfiniteReserveState(bool on) {
+    S.infiniteReserve = on;
+    Ped p = me();
+    if (existsEntity(p)) WEAPON::SET_PED_INFINITE_AMMO(p, on ? TRUE : FALSE, 0);
+    return true;
+}
+
+static bool setAutoDriveState(bool on) {
+    S.autoDrive = on;
+    Ped p = me();
+    if (!existsEntity(p)) return false;
+    if (!on) {
+        TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
+        notifyMsg("Auto Drive: OFF", "Автопилот: ВЫКЛ");
+        return false;
+    }
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        S.autoDrive = false;
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return false;
+    }
+    TASK::TASK_VEHICLE_DRIVE_WANDER(p, v, 20.0f, 786603, FALSE);
+    TASK::SET_DRIVE_TASK_CRUISE_SPEED(p, 20.0f);
+    notifyMsg("Auto Drive: the car cruises on its own", "Автопилот: машина едет сама");
+    return false;
+}
+
+static void cycleRegen(int d) {
+    const int n = ((S.regenIdx + d) % kRegenCount + kRegenCount) % kRegenCount;
+    setRegen(n);
+    notifyf2("Health regen: %s", "Регенерация здоровья: %s", regenName(S.regenIdx));
+}
+
+static void cycleMaxHealth(int d) {
+    S.maxHealthIdx = ((S.maxHealthIdx + d) % kMaxHealthCount + kMaxHealthCount) % kMaxHealthCount;
+    applyMaxHealth(true, true);
+}
+
+static const char* sirenName(int stage) {
+    static const char* const en[] = {"Off", "Lights only", "Lights + sound"};
+    static const char* const ru[] = {"Выкл", "Только маячки", "Маячки + звук"};
+    stage = clampi(stage, 0, 2);
+    return g_language == 1 ? ru[stage] : en[stage];
+}
+
+static void setSirenStage(int stage) {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    stage = ((stage % 3) + 3) % 3;
+    S.sirenStage = stage;
+    // Same native sequence ViceMenu verified in game on 1.0.2.1: lights only / lights + sound.
+    VEHICLE::_0x1B9107B9A2DDFF65(v, stage > 0 ? TRUE : FALSE);
+    VEHICLE::SET_VEHICLE_HAS_MUTED_SIRENS(v, stage == 1 ? TRUE : FALSE);
+    notifyf2("Siren: %s", "Сирена: %s", sirenName(stage));
+}
+
+static void cleanPlayer() {
+    Ped p = me();
+    if (!existsEntity(p)) return;
+    PED::CLEAR_PED_BLOOD_DAMAGE(p);
+    PED::CLEAR_PED_WETNESS(p);
+    PED::CLEAR_PED_ENV_DIRT(p);
+    notifyMsg("Player cleaned", "Игрок очищен");
+}
+
+static void cleanVehicle() {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.0f);
+    GRAPHICS::WASH_DECALS_FROM_VEHICLE(v, 10.0f);
+    notifyMsg("Vehicle cleaned", "Транспорт очищен");
+}
+
+static void fixVehicleTyres() {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
+    notifyMsg("Tyres repaired", "Шины починены");
+}
+
+static void stopVehicle() {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.0f, FALSE);
+    ENTITY::SET_ENTITY_VELOCITY(v, vec3(0.0f, 0.0f, 0.0f));
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(v, vec3(0.0f, 0.0f, 0.0f));
+    notifyMsg("Vehicle stopped", "Транспорт остановлен");
+}
+
+static void setVehicleDoors(bool open) {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    if (!open) {
+        VEHICLE::SET_VEHICLE_DOORS_SHUT(v, FALSE);
+        notifyMsg("Doors closed", "Двери закрыты");
+        return;
+    }
+    for (int d = 0; d < 6; ++d) VEHICLE::SET_VEHICLE_DOOR_OPEN(v, d, FALSE, FALSE);
+    notifyMsg("Doors opened", "Двери открыты");
+}
+
+static void enterNearestVehicle() {
+    Ped p = me();
+    if (!existsEntity(p)) return;
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+    Entity v = VEHICLE::GET_CLOSEST_VEHICLE(at, 50.0f, 0, 70);
+    if (!existsEntity(v)) {
+        notifyMsg("No vehicle within 50 m", "Нет транспорта в радиусе 50 м");
+        return;
+    }
+    PED::SET_PED_INTO_VEHICLE(p, v, -1);
+    notifyMsg("Entered the nearest vehicle", "Игрок сел в ближайший транспорт");
+}
+
+static void driveToWaypoint() {
+    Ped p = me();
+    Vehicle v = myVehicle();
+    if (!existsEntity(p) || !existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    if (!HUD::IS_WAYPOINT_ACTIVE()) {
+        notifyMsg("Set a waypoint on the map first", "Сначала поставьте точку маршрута на карте");
+        return;
+    }
+    const Vector3 wp = MAP::_GET_WAYPOINT_COORDS();
+    if (!std::isfinite(wp.x) || !std::isfinite(wp.y) || (std::fabs(wp.x) < 0.001f && std::fabs(wp.y) < 0.001f)) {
+        notifyMsg("No valid waypoint", "Некорректная точка маршрута");
+        return;
+    }
+    TASK::TASK_VEHICLE_DRIVE_TO_COORD(p, v, wp, 25.0f, 0, 0, 0, 10.0f, -1.0f);
+    notifyMsg("Driving to the waypoint", "Едем к точке маршрута");
+}
+
+static void refillCurrentWeaponAmmo() {
+    Ped p = me();
+    if (!existsEntity(p)) return;
+    const BOOL ok = WEAPON::_REFILL_AMMO_IN_CURRENT_PED_WEAPON(p);
+    if (ok) notifyMsg("Ammo refilled", "Патроны пополнены");
+    else notifyMsg("Hold a weapon first (or ammo is already full)", "Возьмите оружие в руки (или патроны уже полны)");
+}
+
+static void clearAreaAround() {
+    Ped p = me();
+    if (!existsEntity(p)) return;
+    const Vector3 c = ENTITY::GET_ENTITY_COORDS(p, FALSE);
+    MISC::CLEAR_AREA(c, 40.0f, 0);
+    notifyMsg("Area around the player cleared", "Область вокруг игрока очищена");
+}
+
+static void blinkForward() {
+    if (g_tp.phase != 0) {
+        notifyMsg("A teleport is already in progress", "Телепортация уже выполняется");
+        return;
+    }
+    Entity e = mover();
+    if (!existsEntity(e)) return;
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+    const Vector3 fwd = ENTITY::GET_ENTITY_FORWARD_VECTOR(e);
+    g_tp.undo.push_back(at);
+    if (g_tp.undo.size() > 20) g_tp.undo.erase(g_tp.undo.begin());
+    teleportEntity(e, vec3(at.x + fwd.x * 10.0f, at.y + fwd.y * 10.0f, at.z + 0.5f));
+    notifyMsg("Blinked 10 m forward", "Рывок на 10 м вперёд");
+}
+
+static void addTime(int addHours, int addMinutes) {
+    const int total = ((S.hour * 60 + S.minute + addHours * 60 + addMinutes) % 1440 + 1440) % 1440;
+    applyGameTime(total / 60, total % 60, true);
+}
+
+static void launchVehicle() {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    const Vector3 f = ENTITY::GET_ENTITY_FORWARD_VECTOR(v);
+    ENTITY::SET_ENTITY_VELOCITY(v, vec3(f.x * 8.0f, f.y * 8.0f, 14.0f));
+    notifyMsg("Vehicle launched", "Транспорт подброшен");
+}
+
+static void rollWindows(bool down) {
+    Vehicle v = myVehicle();
+    if (!existsEntity(v)) {
+        notifyMsg("Get into a vehicle first", "Сначала сядьте в транспорт");
+        return;
+    }
+    if (down) {
+        VEHICLE::ROLL_DOWN_WINDOWS(v);
+        notifyMsg("Windows rolled down", "Стёкла опущены");
+    } else {
+        for (int i = 0; i < 8; ++i) VEHICLE::ROLL_UP_WINDOW(v, i);
+        notifyMsg("Windows rolled up", "Стёкла подняты");
+    }
+}
+
+static void radioNext() {
+    AUDIO::SKIP_RADIO_FORWARD();
+    notifyMsg("Radio station skipped", "Радиостанция переключена");
+}
+
+static void explosionAhead() {
+    Entity e = mover();
+    if (!existsEntity(e)) return;
+    const Vector3 at = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+    const Vector3 f = ENTITY::GET_ENTITY_FORWARD_VECTOR(e);
+    FIRE::ADD_EXPLOSION(vec3(at.x + f.x * 8.0f, at.y + f.y * 8.0f, at.z + 0.5f), 2, 1.0f, TRUE, FALSE, 0.5f);
+    notifyMsg("Explosion ahead", "Взрыв впереди");
+}
+
+// --- Saved locations --------------------------------------------------------
+static void saveLocationSlot(int idx) {
+    idx = clampi(idx, 0, 2);
+    Entity e = mover();
+    if (!existsEntity(e)) return;
+    g_locSlots[idx].p = ENTITY::GET_ENTITY_COORDS(e, FALSE);
+    g_locSlots[idx].valid = true;
+    if (C.autoSave) saveConfig();
+    notifyf2("Location %d saved", "Место %d сохранено", idx + 1);
+}
+
+static void teleportToSavedSlot(int idx) {
+    idx = clampi(idx, 0, 2);
+    if (!g_locSlots[idx].valid) {
+        notifyf2("Location %d is empty", "Место %d не сохранено", idx + 1);
+        return;
+    }
+    char en[40], ru[48];
+    std::snprintf(en, sizeof(en), "saved location %d", idx + 1);
+    std::snprintf(ru, sizeof(ru), "к сохранённому месту %d", idx + 1);
+    startTeleportTo(g_locSlots[idx].p, en, ru, true);
+}
+
+static std::string locSlotName(int idx) {
+    char b[32];
+    if (g_language == 1) std::snprintf(b, sizeof(b), "Место %d", clampi(idx, 0, 2) + 1);
+    else std::snprintf(b, sizeof(b), "Slot %d", clampi(idx, 0, 2) + 1);
+    return b;
+}
+
+static std::string locSlotCoords(int idx) {
+    idx = clampi(idx, 0, 2);
+    if (!g_locSlots[idx].valid) return L("empty", "не сохранено");
+    char b[64];
+    std::snprintf(b, sizeof(b), "X %.0f  Y %.0f  Z %.0f", g_locSlots[idx].p.x, g_locSlots[idx].p.y, g_locSlots[idx].p.z);
+    return b;
+}
+
+// --- Emergency reset ("panic button") ----------------------------------------
+static void turnOffAllFeatures() {
+    S.god = false;
+    applyGod(false);
+    S.semiGod = false;
+    g_semiLastHealth = -1;
+    S.fullFocus = false;
+    S.infiniteStamina = false;
+    if (S.noCops) { S.noCops = false; applyNoCops(false); }
+    if (S.dumberCops) { S.dumberCops = false; applyDumberCops(false); }
+    if (S.goodDeeds) { S.goodDeeds = false; applyGoodDeeds(false); }
+    S.invisible = false;
+    applyInvisible(false);
+    S.noRagdoll = false;
+    applyNoRagdoll(false);
+    if (S.nightVision) { S.nightVision = false; applyNightVision(false, false); }
+    if (S.thermalVision) { S.thermalVision = false; applyThermal(false, false); }
+    S.superJump = false;
+    g_jumpBoosted = false;
+    if (S.drunkMode) setDrunkState(false);
+    if (S.freezePosition) setFreezeState(false);
+    if (S.runSpeed != 1.0f) {
+        S.runSpeed = 1.0f;
+        Ped p = me();
+        if (existsEntity(p)) PED::SET_PED_MOVE_RATE_OVERRIDE(p, 1.0f);
+    }
+    if (S.regenIdx != 0) setRegen(0);
+    if (S.maxHealthIdx != 0) { S.maxHealthIdx = 0; applyMaxHealth(false); }
+
+    if (S.noclip) { S.noclip = false; stopNoclip(); }
+    if (S.flyVehicle) { S.flyVehicle = false; stopFlyVehicle(); }
+
+    if (S.vehicleGod) { S.vehicleGod = false; applyVehicleGod(false); }
+    S.autoRepair = false;
+    if (S.seatbelt) { S.seatbelt = false; applySeatbelt(false); }
+    if (S.vehicleInvisible) { S.vehicleInvisible = false; tickVehicleInvisible(); }
+    if (S.vehiclePower != 0) applyVehiclePower(0);
+    if (S.autoDrive) setAutoDriveState(false);
+    if (S.sirenStage != 0) {
+        Vehicle v = myVehicle();
+        if (existsEntity(v)) {
+            VEHICLE::_0x1B9107B9A2DDFF65(v, FALSE);
+            VEHICLE::SET_VEHICLE_HAS_MUTED_SIRENS(v, FALSE);
+        }
+        S.sirenStage = 0;
+    }
+
+    if (S.infiniteAmmo) { S.infiniteAmmo = false; applyInfiniteAmmo(false); }
+    if (S.infiniteReserve) setInfiniteReserveState(false);
+    if (S.noRecoil || S.noSpread) {
+        S.noRecoil = false;
+        S.noSpread = false;
+        restoreWeaponStats(0xFu);
+    }
+    S.oneShot = false;
+    S.explosiveAmmo = false;
+    if (S.perfectAccuracy) { S.perfectAccuracy = false; applyPerfectAccuracy(false); }
+
+    S.dumbPeople = false;
+    if (S.npcReactionsOff) { S.npcReactionsOff = false; applyNpcReactions(false); }
+    S.pedsFlee = false;
+    S.noPeds = false;
+    S.noTraffic = false;
+    if (S.gravity != 0) applyGravity(0);
+    if (S.timeScaleIdx != 2) applyTimeScale(2);
+    if (S.freezeTime) { S.freezeTime = false; CLOCK::PAUSE_CLOCK(FALSE, FALSE); }
+    if (S.keepWeather) { S.keepWeather = false; MISC::CLEAR_WEATHER_TYPE_PERSIST(); }
+    if (S.rainIdx != 0) { S.rainIdx = 0; MISC::SET_RAIN(0.0f); }
+    if (S.windIdx != 0) { S.windIdx = 0; MISC::SET_WIND_SPEED(0.0f); }
+    if (S.windDirIdx != 0) { S.windDirIdx = 0; MISC::SET_WIND_DIRECTION(0.0f); }
+    if (S.wavesIdx != 0) { S.wavesIdx = 0; MISC::WATER_OVERRIDE_SET_STRENGTH(0.0f); }
+    S.cashMultiplier = false;
+}
+
+// ---------------------------------------------------------------------------
+// Key bindings. Every action is unbound by default (vk = 0); the player assigns
+// keys on Settings -> Keybinds. Stored in ViceCheats.ini as bind_<id>=<vk>.
+// ---------------------------------------------------------------------------
+struct BindEntry {
+    const char* id;
+    const char* en;
+    const char* ru;
+    bool toggle;
+    int vk = 0;                       // 0 = not bound
+    std::function<bool()> get;        // toggles: current state
+    std::function<bool(bool)> set;    // toggles: set + apply; true -> generic "Label: ON/OFF" notice
+    std::function<void()> run;        // actions
+};
+
+static std::vector<BindEntry> g_binds;
+static bool g_bindsReady = false;
+static int g_captureBind = -1;        // index of the bind waiting for a key, -1 = idle
+
+static bool isBindableKey(int vk) {
+    if (vk < 0x08 || vk > 0xFE) return false;       // mouse buttons, undefined codes
+    if (vk >= 0xC3 && vk <= 0xDA) return false;     // virtual gamepad buttons (VK_GAMEPAD_*)
+    if (vk == VK_F1) return false;                  // reserved for the menu
+    return true;
+}
+
+static std::string vkName(int vk) {
+    if (vk <= 0 || vk >= 256) return L("Not set", "Не задана");
+    if (vk >= 'A' && vk <= 'Z') return std::string(1, static_cast<char>(vk));
+    if (vk >= '0' && vk <= '9') return std::string(1, static_cast<char>(vk));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return "Num " + std::to_string(vk - VK_NUMPAD0);
+    if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
+    struct Named { int key; const char* en; const char* ru; };
+    static const Named kNames[] = {
+        {VK_SPACE, "Space", "Пробел"}, {VK_RETURN, "Enter", "Enter"}, {VK_TAB, "Tab", "Tab"},
+        {VK_BACK, "Backspace", "Backspace"}, {VK_INSERT, "Insert", "Insert"}, {VK_DELETE, "Delete", "Delete"},
+        {VK_HOME, "Home", "Home"}, {VK_END, "End", "End"}, {VK_PRIOR, "Page Up", "Page Up"},
+        {VK_NEXT, "Page Down", "Page Down"},
+        {VK_UP, "Up", "Вверх"}, {VK_DOWN, "Down", "Вниз"}, {VK_LEFT, "Left", "Влево"}, {VK_RIGHT, "Right", "Вправо"},
+        {VK_SHIFT, "Shift", "Shift"}, {VK_LSHIFT, "L-Shift", "Л-Shift"}, {VK_RSHIFT, "R-Shift", "П-Shift"},
+        {VK_CONTROL, "Ctrl", "Ctrl"}, {VK_LCONTROL, "L-Ctrl", "Л-Ctrl"}, {VK_RCONTROL, "R-Ctrl", "П-Ctrl"},
+        {VK_MENU, "Alt", "Alt"}, {VK_LMENU, "L-Alt", "Л-Alt"}, {VK_RMENU, "R-Alt", "П-Alt"},
+        {VK_CAPITAL, "Caps Lock", "Caps Lock"}, {VK_NUMLOCK, "Num Lock", "Num Lock"},
+        {VK_SCROLL, "Scroll Lock", "Scroll Lock"}, {VK_PAUSE, "Pause", "Pause"}, {VK_ESCAPE, "Esc", "Esc"},
+        {VK_OEM_PLUS, "=", "="}, {VK_OEM_MINUS, "-", "-"}, {VK_OEM_COMMA, ",", ","}, {VK_OEM_PERIOD, ".", "."},
+        {VK_OEM_1, ";", ";"}, {VK_OEM_2, "/", "/"}, {VK_OEM_3, "`", "`"}, {VK_OEM_4, "[", "["},
+        {VK_OEM_5, "\\", "\\"}, {VK_OEM_6, "]", "]"}, {VK_OEM_7, "'", "'"},
+        {VK_DIVIDE, "Num /", "Num /"}, {VK_MULTIPLY, "Num *", "Num *"}, {VK_SUBTRACT, "Num -", "Num -"},
+        {VK_ADD, "Num +", "Num +"}, {VK_DECIMAL, "Num .", "Num ."},
+        {VK_BROWSER_BACK, "Mouse Back", "Кнопка «Назад»"}, {VK_BROWSER_FORWARD, "Mouse Forward", "Кнопка «Вперёд»"},
+        {VK_VOLUME_MUTE, "Mute", "Без звука"}, {VK_VOLUME_DOWN, "Vol -", "Громк. -"}, {VK_VOLUME_UP, "Vol +", "Громк. +"},
+        {VK_MEDIA_NEXT_TRACK, "Next track", "След. трек"}, {VK_MEDIA_PREV_TRACK, "Prev track", "Пред. трек"},
+        {VK_MEDIA_PLAY_PAUSE, "Play/Pause", "Пауза"},
+    };
+    for (const Named& n : kNames)
+        if (n.key == vk) return g_language == 1 ? n.ru : n.en;
+    // Fallback for exotic keys: the name Windows gives the key (cached per key).
+    static std::string fallback[256];
+    if (fallback[vk].empty()) {
+        const UINT sc = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
+        wchar_t wb[64] = {};
+        if (GetKeyNameTextW(static_cast<LONG>(sc << 16), wb, 64) > 0) {
+            char mb[128] = {};
+            const int n = WideCharToMultiByte(CP_UTF8, 0, wb, -1, mb, sizeof(mb), nullptr, nullptr);
+            if (n > 1) fallback[vk] = mb;
+        }
+        if (fallback[vk].empty()) {
+            char b[24];
+            std::snprintf(b, sizeof(b), "VK 0x%02X", vk);
+            fallback[vk] = b;
+        }
+    }
+    return fallback[vk];
+}
+
+static void ensureBindsInitialized() {
+    if (g_bindsReady) return;
+    g_bindsReady = true;
+    g_binds.clear();
+    auto addToggle = [](const char* id, const char* en, const char* ru, std::function<bool()> get,
+                        std::function<bool(bool)> set) {
+        BindEntry b;
+        b.id = id;
+        b.en = en;
+        b.ru = ru;
+        b.toggle = true;
+        b.get = std::move(get);
+        b.set = std::move(set);
+        g_binds.push_back(std::move(b));
+    };
+    auto addAction = [](const char* id, const char* en, const char* ru, std::function<void()> run) {
+        BindEntry b;
+        b.id = id;
+        b.en = en;
+        b.ru = ru;
+        b.toggle = false;
+        b.run = std::move(run);
+        g_binds.push_back(std::move(b));
+    };
+
+    // --- Toggles ---
+    addToggle("god", "God Mode", "Режим бога", [] { return S.god; },
+              [](bool on) -> bool { S.god = on; applyGod(on); return true; });
+    addToggle("semigod", "Semi God Mode", "Полу-режим бога", [] { return S.semiGod; },
+              [](bool on) -> bool {
+                  S.semiGod = on;
+                  g_semiLastHealth = -1;
+                  if (on && S.god)
+                      notifyMsg("Semi God works while God Mode is off", "Полу-режим работает, когда режим бога выключен");
+                  return true;
+              });
+    addToggle("focus", "Full Focus", "Полный фокус", [] { return S.fullFocus; },
+              [](bool on) -> bool { S.fullFocus = on; applyFocus(on); return true; });
+    addToggle("stamina", "Infinite Stamina", "Бесконечная выносливость", [] { return S.infiniteStamina; },
+              [](bool on) -> bool { S.infiniteStamina = on; applyInfiniteStamina(on); return true; });
+    addToggle("nocops", "No Cops", "Без полиции", [] { return S.noCops; },
+              [](bool on) -> bool { S.noCops = on; applyNoCops(on); return true; });
+    addToggle("dumbercops", "Dumber Cops", "Тупая полиция", [] { return S.dumberCops; },
+              [](bool on) -> bool { S.dumberCops = on; applyDumberCops(on); return true; });
+    addToggle("gooddeeds", "Always Good Deeds", "Всегда хорошие поступки", [] { return S.goodDeeds; },
+              [](bool on) -> bool { S.goodDeeds = on; applyGoodDeeds(on); return true; });
+    addToggle("invis", "Invisible", "Невидимость", [] { return S.invisible; },
+              [](bool on) -> bool { S.invisible = on; applyInvisible(on); return true; });
+    addToggle("noragdoll", "No Ragdoll", "Без рэгдолла", [] { return S.noRagdoll; },
+              [](bool on) -> bool { S.noRagdoll = on; applyNoRagdoll(on); return true; });
+    addToggle("superjump", "Super Jump", "Супер-прыжок", [] { return S.superJump; },
+              [](bool on) -> bool { S.superJump = on; if (!on) g_jumpBoosted = false; return true; });
+    addToggle("drunk", "Drunk Mode", "Пьяный режим", [] { return S.drunkMode; }, setDrunkState);
+    addToggle("freeze", "Freeze Position", "Заморозить позицию", [] { return S.freezePosition; }, setFreezeState);
+    addToggle("noclip", "Noclip", "Ноклип", [] { return S.noclip; }, setNoclipState);
+    addToggle("vgod", "Vehicle God Mode", "Неуязвимый транспорт", [] { return S.vehicleGod; },
+              [](bool on) -> bool { S.vehicleGod = on; applyVehicleGod(on); return true; });
+    addToggle("autorepair", "Auto Repair", "Авторемонт", [] { return S.autoRepair; },
+              [](bool on) -> bool { S.autoRepair = on; if (on) repairCurrentVehicle(true); return true; });
+    addToggle("flyveh", "Fly Vehicle", "Полёт на транспорте", [] { return S.flyVehicle; }, setFlyVehicleState);
+    addToggle("seatbelt", "Seatbelt", "Ремень безопасности", [] { return S.seatbelt; },
+              [](bool on) -> bool { S.seatbelt = on; applySeatbelt(on); return true; });
+    addToggle("vinvis", "Vehicle Invisible", "Невидимый транспорт", [] { return S.vehicleInvisible; },
+              [](bool on) -> bool { S.vehicleInvisible = on; applyVehicleInvisible(on); return true; });
+    addToggle("autodrive", "Auto Drive", "Автопилот", [] { return S.autoDrive; }, setAutoDriveState);
+    addToggle("infammo", "Infinite Ammo", "Бесконечные патроны", [] { return S.infiniteAmmo; },
+              [](bool on) -> bool { S.infiniteAmmo = on; applyInfiniteAmmo(on); return true; });
+    addToggle("infreserve", "Infinite Reserve Ammo", "Бесконечный запас патронов", [] { return S.infiniteReserve; },
+              setInfiniteReserveState);
+    addToggle("norecoil", "No Recoil", "Без отдачи", [] { return S.noRecoil; }, setNoRecoilState);
+    addToggle("nospread", "No Spread", "Без разброса", [] { return S.noSpread; }, setNoSpreadState);
+    addToggle("explosive", "Explosive Ammo", "Взрывные патроны", [] { return S.explosiveAmmo; },
+              [](bool on) -> bool { S.explosiveAmmo = on; return true; });
+    addToggle("oneshot", "One Shot Kill", "Убийство с одного выстрела", [] { return S.oneShot; },
+              [](bool on) -> bool { S.oneShot = on; return true; });
+    addToggle("accuracy", "Perfect Accuracy", "Идеальная точность", [] { return S.perfectAccuracy; },
+              [](bool on) -> bool { S.perfectAccuracy = on; applyPerfectAccuracy(on); return true; });
+    addToggle("dumbpeople", "Dumb People", "Тупые NPC", [] { return S.dumbPeople; },
+              [](bool on) -> bool { S.dumbPeople = on; return true; });
+    addToggle("npcignore", "Disable NPC Reactions", "Отключить реакцию NPC", [] { return S.npcReactionsOff; },
+              [](bool on) -> bool { S.npcReactionsOff = on; applyNpcReactions(on); return true; });
+    addToggle("pedsflee", "Peds Flee", "NPC убегают", [] { return S.pedsFlee; },
+              [](bool on) -> bool { S.pedsFlee = on; return true; });
+    addToggle("nopeds", "No Pedestrians", "Без пешеходов", [] { return S.noPeds; },
+              [](bool on) -> bool { S.noPeds = on; return true; });
+    addToggle("notraffic", "No Traffic", "Без транспорта", [] { return S.noTraffic; },
+              [](bool on) -> bool { S.noTraffic = on; return true; });
+    addToggle("nightvision", "Night Vision", "Ночное зрение", [] { return S.nightVision; }, setNightVisionState);
+    addToggle("thermal", "Thermal Vision", "Тепловизор", [] { return S.thermalVision; }, setThermalState);
+    addToggle("lockweather", "Lock Weather", "Закрепить погоду", [] { return S.keepWeather; },
+              [](bool on) -> bool {
+                  S.keepWeather = on;
+                  if (on) {
+                      if (g_currentWeather.empty()) g_currentWeather = "sunny";
+                      setWeatherName(g_currentWeather.c_str(), false);
+                  }
+                  return true;
+              });
+    addToggle("freezetime", "Freeze Time", "Заморозить время", [] { return S.freezeTime; },
+              [](bool on) -> bool {
+                  S.freezeTime = on;
+                  if (on) {
+                      applyGameTime(S.hour, S.minute, false);
+                      CLOCK::PAUSE_CLOCK(TRUE, TRUE);
+                  } else {
+                      CLOCK::PAUSE_CLOCK(FALSE, FALSE);
+                  }
+                  return true;
+              });
+    addToggle("cashmult", "Cash Multiplier", "Множитель наличных", [] { return S.cashMultiplier; },
+              [](bool on) -> bool { S.cashMultiplier = on; return true; });
+
+    // --- Actions ---
+    addAction("heal", "Heal Player", "Вылечить игрока", [] { healPlayer(); });
+    addAction("repair", "Repair Vehicle", "Починить транспорт", [] { repairCurrentVehicle(false); });
+    addAction("tpwaypoint", "Teleport to Waypoint", "Телепорт к точке маршрута", [] { startWaypointTeleport(); });
+    addAction("tpprev", "Return to Previous Spot", "Вернуться на прошлое место", [] { returnToPreviousSpot(); });
+    addAction("saveloc", "Save Location (selected slot)", "Сохранить место (выбранный слот)",
+              [] { saveLocationSlot(g_slotSel); });
+    addAction("goloc", "Teleport to Saved Location", "Телепорт к сохранённому месту",
+              [] { teleportToSavedSlot(g_slotSel); });
+    addAction("addcash", "Add $250,000", "Добавить $250,000", [] { giveCash(1); });
+    addAction("cleararea", "Clear Area", "Очистить область", [] { clearAreaAround(); });
+    addAction("boost", "Vehicle Boost", "Ускорение транспорта", [] { boostCurrentVehicle(); });
+    addAction("flip", "Flip Vehicle", "Перевернуть транспорт", [] { flipCurrentVehicle(); });
+    addAction("nearestcar", "Enter Nearest Vehicle", "Сесть в ближайший транспорт", [] { enterNearestVehicle(); });
+    addAction("lightning", "Lightning Flash", "Вспышка молнии", [] {
+        MISC::FORCE_LIGHTNING_FLASH();
+        notifyMsg("Lightning flash", "Вспышка молнии");
+    });
+    addAction("blink", "Blink Forward (10 m)", "Рывок вперёд (10 м)", [] { blinkForward(); });
+    addAction("clean", "Clean Player", "Очистить игрока", [] { cleanPlayer(); });
+    addAction("refill", "Refill Ammo", "Пополнить патроны", [] { refillCurrentWeaponAmmo(); });
+    addAction("drivewp", "Drive to Waypoint", "Ехать к точке маршрута", [] { driveToWaypoint(); });
+    addAction("cleancar", "Clean Vehicle", "Очистить транспорт", [] { cleanVehicle(); });
+    addAction("fixtyres", "Fix Tyres", "Починить шины", [] { fixVehicleTyres(); });
+    addAction("stopcar", "Stop Vehicle", "Остановить транспорт", [] { stopVehicle(); });
+    addAction("opendoors", "Open Vehicle Doors", "Открыть двери транспорта", [] { setVehicleDoors(true); });
+    addAction("closedoors", "Close Vehicle Doors", "Закрыть двери транспорта", [] { setVehicleDoors(false); });
+    addAction("winopen", "Roll Windows Down", "Опустить стёкла", [] { rollWindows(true); });
+    addAction("winclose", "Roll Windows Up", "Поднять стёкла", [] { rollWindows(false); });
+    addAction("radionext", "Next Radio Station", "Следующая радиостанция", [] { radioNext(); });
+    addAction("launchcar", "Launch Vehicle", "Подбросить транспорт", [] { launchVehicle(); });
+    addAction("siren", "Cycle Siren", "Переключить сирену", [] { setSirenStage((S.sirenStage + 1) % 3); });
+    addAction("explode", "Explosion Ahead", "Взрыв впереди", [] { explosionAhead(); });
+    addAction("panic", "Turn Everything Off", "Выключить всё", [] {
+        turnOffAllFeatures();
+        notifyMsg("All features turned off", "Все функции выключены");
+    });
+
+    // Apply keys read from ViceCheats.ini.
+    for (BindEntry& b : g_binds) {
+        for (const auto& kv : g_bindStore) {
+            if (kv.first == b.id) {
+                if (kv.second > 0 && kv.second < 256 && isBindableKey(kv.second)) b.vk = kv.second;
+                break;
+            }
+        }
+    }
+}
+
+static void prepareBindsForSave() {
+    ensureBindsInitialized();
+    g_bindStore.clear();
+    for (const BindEntry& b : g_binds)
+        if (b.vk > 0) g_bindStore.emplace_back(b.id, b.vk);
+}
+
+static void setBindVk(int idx, int vk) {
+    ensureBindsInitialized();
+    if (idx < 0 || idx >= static_cast<int>(g_binds.size())) return;
+    g_binds[static_cast<size_t>(idx)].vk = (vk > 0 && isBindableKey(vk)) ? vk : 0;
+    prepareBindsForSave();
+    if (C.autoSave) saveConfig();
+}
+
+static void resetAllBinds() {
+    ensureBindsInitialized();
+    for (BindEntry& b : g_binds) b.vk = 0;
+    prepareBindsForSave();
+    if (C.autoSave) saveConfig();
+}

@@ -1,0 +1,391 @@
+// ---------------------------------------------------------------------------
+// Drawing (time-based animations: fade-in, highlight glide, page slide)
+// ---------------------------------------------------------------------------
+static float g_uiAlpha = 1.0f;
+
+static inline uint32_t scaledAlpha(uint32_t rgba, float mul) {
+    if (mul >= 0.999f) return rgba;
+    const int a = static_cast<int>((rgba & 0xFF) * clampf(mul, 0.0f, 1.0f) + 0.5f);
+    return (rgba & 0xFFFFFF00u) | static_cast<uint32_t>(a & 0xFF);
+}
+
+static void dRect(float x, float y, float w, float h, uint32_t rgba) {
+    if (pDrawRect && w > 0.0f && h > 0.0f) pDrawRect(x, y, w, h, scaledAlpha(rgba, g_uiAlpha));
+}
+
+static void dText(const std::string& text, float x, float y, float size, uint32_t rgba, int align) {
+    if (pDrawText && !text.empty()) pDrawText(text.c_str(), x, y, size, scaledAlpha(rgba, g_uiAlpha), align);
+}
+
+static inline float opacityFactor() {
+    return kOpacityPct[clampi(C.opacity, 0, 2)] / 100.0f;
+}
+
+static inline uint32_t surf(uint32_t rgb, int baseAlpha = 255) {
+    return withA(rgb, static_cast<int>(baseAlpha * opacityFactor() + 0.5f));
+}
+
+// Eased progress 0..1 for an animation that started at `start` and lasts durMs.
+static float animP(ULONGLONG start, int durMs) {
+    if (!C.animations || start == 0 || durMs <= 0) return 1.0f;
+    const ULONGLONG now = nowMs();
+    const float t = now <= start ? 0.0f : clampf(static_cast<float>(now - start) / static_cast<float>(durMs), 0.0f, 1.0f);
+    const float u = 1.0f - t;
+    return 1.0f - u * u * u;  // ease-out cubic
+}
+
+// Rectangle with rounded corners built from a handful of strips (the overlay only has drawRect).
+static void fillRounded(float x, float y, float w, float h, float r, uint32_t color) {
+    if (w <= 0.0f || h <= 0.0f) return;
+    if (r <= 0.0f || r * 2.0f >= h || r * 2.0f >= w) {
+        dRect(x, y, w, h, color);
+        return;
+    }
+    const int steps = 3;
+    const float sh = r / steps;
+    for (int k = 0; k < steps; ++k) {
+        const float dy = (k + 0.5f) * sh;
+        const float rem = r - dy;
+        const float inset = r - std::sqrt(std::max(0.0f, r * r - rem * rem));
+        dRect(x + inset, y + k * sh, w - 2.0f * inset, sh + 0.0004f, color);
+        dRect(x + inset, y + h - (k + 1) * sh, w - 2.0f * inset, sh + 0.0004f, color);
+    }
+    dRect(x, y + r, w, h - 2.0f * r, color);
+}
+
+static void fillRoundedTop(float x, float y, float w, float h, float r, uint32_t color) {
+    fillRounded(x, y, w, h, r, color);
+    dRect(x, y + r, w, std::max(0.0f, h - r), color);
+}
+
+static void drawMenu(const PagePtr& page) {
+    g_uiAlpha = 1.0f;
+    if (!page || g_stack.empty()) return;
+    FrameState& fs = g_stack.back();
+    const int n = static_cast<int>(page->rows.size());
+    if (n <= 0) return;
+    fs.sel = clampi(fs.sel, 0, n - 1);
+
+    const ULONGLONG now = nowMs();
+    if (g_pageAnimTitle != page->title) {
+        g_pageAnimTitle = page->title;
+        g_pageAnimStart = C.animations ? now : 0;
+        g_descAnimRow = -1;
+        g_animSel = -1.0f;
+        g_animSelScroll = -1;
+    }
+    if (g_descAnimRow != fs.sel) {
+        g_descAnimRow = fs.sel;
+        g_descAnimStart = C.animations ? now : 0;
+    }
+    const float openT = animP(g_openAnimStart, 190);
+    const float pageT = animP(g_pageAnimStart, 140);
+    const float descT = animP(g_descAnimStart, 130);
+
+    const Theme& T = currentTheme();
+    const float s = uiScale();
+    const float Y = 0.105f * s;
+    const float W = 0.310f * s;
+    const float HEAD = 0.070f * s;
+    const float ROW = 0.0355f * s;
+    const float DESC = 0.057f * s;
+    const float FOOT = 0.030f * s;
+    const float PADX = 0.016f * s;
+    const float R = 0.011f * s;
+    const float X = 0.032f * s + (1.0f - openT) * 0.020f * s + (1.0f - pageT) * 0.012f * s;
+
+    const int vis = kVisibleRows;
+    const int shown = std::min(n, vis);
+    const int maxScroll = std::max(0, n - vis);
+    if (fs.sel < fs.scroll) fs.scroll = fs.sel;
+    if (fs.sel >= fs.scroll + vis) fs.scroll = fs.sel - vis + 1;
+    fs.scroll = clampi(fs.scroll, 0, maxScroll);
+    const int first = fs.scroll;
+
+    // Smoothly glide the highlight to the selected row (snaps on scroll jumps / wraps).
+    const float targetSel = static_cast<float>(fs.sel);
+    if (!C.animations || g_animSel < 0.0f || g_animSelScroll != fs.scroll ||
+        std::fabs(g_animSel - targetSel) > static_cast<float>(std::max(1, shown - 1)) + 0.5f) {
+        g_animSel = targetSel;
+    } else {
+        const float dt = g_lastDrawMs ? clampf(static_cast<float>(now - g_lastDrawMs) / 1000.0f, 0.0f, 0.05f) : 0.016f;
+        const float k = 1.0f - std::exp(-dt * 28.0f);
+        g_animSel += (targetSel - g_animSel) * k;
+        if (std::fabs(g_animSel - targetSel) < 0.003f) g_animSel = targetSel;
+    }
+    g_animSelScroll = fs.scroll;
+    g_lastDrawMs = now;
+    g_uiAlpha = openT * (0.45f + 0.55f * pageT);
+
+    const float top = Y + HEAD + 0.005f * s;
+    const float bodyH = shown * ROW + 0.006f * s;
+    const float descY = top + bodyH;
+    const float footY = descY + DESC;
+    const float H = (footY + FOOT + R * 0.35f) - Y;
+
+    const float pulse = C.animations ? (0.5f + 0.5f * std::sin(static_cast<float>(now) * 0.0028f)) : 0.0f;
+    const uint32_t ACCENT = T.accent;
+    const uint32_t ACCENT_SOFT = withA(T.accent, 0xC0);
+    const uint32_t WHITE = 0xFFFFFFFF;
+    const uint32_t TEXT = T.text;
+    const uint32_t DIM = T.dim;
+    const uint32_t SOFT = T.soft;
+    const uint32_t GOLD = 0xF2C94CFF;
+    const uint32_t ON_DARK = withA(T.bg, 0xFF);
+
+    if (C.dimBackground) dRect(0.0f, 0.0f, 1.0f, 1.0f, 0x0000009C);
+
+    // Soft drop shadow + dark card
+    fillRounded(X + 0.0050f * s, Y + 0.0070f * s, W, H, R, 0x0000003A);
+    fillRounded(X + 0.0025f * s, Y + 0.0035f * s, W, H, R, 0x00000050);
+    fillRounded(X, Y, W, H, R, surf(T.bg));
+
+    // Header
+    fillRoundedTop(X, Y, W, HEAD, R, surf(T.header));
+    const uint32_t accentPulse = blendRgb(T.accent, 0xFFFFFFFF, 0.30f * pulse);
+    dRect(X + R, Y, W - 2.0f * R, 0.0032f * s, withA(accentPulse, 0xD8 + static_cast<int>(0x27 * pulse)));
+    dRect(X, Y + HEAD - 0.0011f * s, W, 0.0011f * s, 0xFFFFFF14);
+
+    const std::string ver = std::string("v") + kMenuVersion;
+    dText("VICECHEATS", X + PADX, Y + 0.0105f * s, 0.0260f * s, WHITE, 0);
+    dText(std::string("от vunya100   \xC2\xB7   ") + ver, X + PADX, Y + 0.0400f * s, 0.0120f * s, ACCENT_SOFT, 0);
+
+    const float titleSize = 0.0165f * s;
+    const std::string title = fitText(page->title, titleSize, W * 0.50f);
+    dText(title, X + W - PADX, Y + 0.0125f * s, titleSize, ACCENT, 2);
+    char meta[64];
+    if (C.showClock) {
+        int ch = 0, cm = 0;
+        const int h = CLOCK::GET_CLOCK_HOURS();
+        const int m = CLOCK::GET_CLOCK_MINUTES();
+        if (h >= 0 && h < 24) ch = h;
+        if (m >= 0 && m < 60) cm = m;
+        std::snprintf(meta, sizeof(meta), "%02d:%02d   \x7C   %d / %d", ch, cm, fs.sel + 1, n);
+    } else {
+        std::snprintf(meta, sizeof(meta), "%d / %d", fs.sel + 1, n);
+    }
+    dText(meta, X + W - PADX, Y + 0.0405f * s, 0.0120f * s, DIM, 2);
+
+    // Rows: pass 1 - backgrounds and the gliding highlight
+    const float labelSize = 0.0180f * s;
+    const float smallSize = 0.0105f * s;
+    const float rowX = X + 0.007f * s;
+    const float rowW = W - 0.014f * s;
+    const float rowH = ROW - 0.004f * s;
+    const float rightX = X + W - PADX - 0.002f * s;
+    const float labelX = X + 0.0195f * s;
+
+    for (int k = 0; k < shown; ++k) {
+        const int i = first + k;
+        const float rowY = top + k * ROW + 0.002f * s;
+        if (i & 1) fillRounded(rowX, rowY, rowW, rowH, 0.0075f * s, 0xFFFFFF07);
+    }
+    const float selK = clampf(g_animSel - static_cast<float>(first), 0.0f, static_cast<float>(shown - 1));
+    const float selY = top + selK * ROW + 0.002f * s;
+    fillRounded(rowX, selY, rowW, rowH, 0.0075f * s, surf(T.sel, 0xF4));
+    fillRounded(rowX + 0.0018f * s, selY + 0.0045f * s, 0.0034f * s, rowH - 0.009f * s, 0.0017f * s,
+                withA(T.accent, 0xD0 + static_cast<int>(0x2F * pulse)));
+
+    // Rows: pass 2 - labels, values, pills and badges
+    for (int k = 0; k < shown; ++k) {
+        const int i = first + k;
+        const Row& r = page->rows[static_cast<size_t>(i)];
+        const float y = top + k * ROW;
+        const float rowY = y + 0.002f * s;
+        const bool selected = (i == fs.sel);
+
+        const float textY = rowY + rowH * 0.20f;
+        std::string right;
+        uint32_t rc = SOFT;
+        float rightSize = 0.0150f * s;
+        float reserve = 0.0f;
+        int rightMode = 0;  // 0 none, 1 text, 2 pill, 3 arrow
+        bool pillOn = false;
+
+        switch (r.kind) {
+            case RowKind::Toggle: {
+                const bool on = r.toggleGet ? r.toggleGet() : false;
+                right = on ? stateOn() : stateOff();
+                pillOn = on;
+                rightMode = 2;
+                reserve = textW(right.c_str(), smallSize) + 0.018f * s;
+                break;
+            }
+            case RowKind::Choice:
+                right = "< " + (r.valueFn ? r.valueFn() : std::string()) + " >";
+                rc = selected ? WHITE : SOFT;
+                rightMode = 1;
+                reserve = textW(right.c_str(), rightSize);
+                break;
+            case RowKind::Submenu:
+                right = ">";
+                rc = selected ? ACCENT : DIM;
+                rightSize = labelSize;
+                rightMode = 3;
+                reserve = textW(right.c_str(), rightSize);
+                break;
+            case RowKind::Info:
+                right = r.valueFn ? r.valueFn() : std::string();
+                rc = GOLD;
+                rightSize = 0.0160f * s;
+                rightMode = 1;
+                reserve = textW(right.c_str(), rightSize);
+                break;
+            case RowKind::Action:
+                if (r.valueFn) {
+                    right = r.valueFn();
+                    const bool bound = right != L("Not set", "Не задана");
+                    rc = bound ? (selected ? WHITE : SOFT) : DIM;
+                    rightSize = 0.0145f * s;
+                    rightMode = 1;
+                    reserve = textW(right.c_str(), rightSize);
+                }
+                break;
+        }
+
+        const float labelMax = rightX - labelX - reserve - 0.012f * s;
+        const std::string label = fitText(r.label, labelSize, labelMax);
+        dText(label, labelX, textY, labelSize, selected ? WHITE : TEXT, 0);
+
+        if (rightMode == 1) {
+            dText(right, rightX, textY + (labelSize - rightSize) * 0.42f, rightSize, rc, 2);
+        } else if (rightMode == 2) {
+            const float pw = textW(right.c_str(), smallSize) + 0.016f * s;
+            const float ph = 0.0190f * s;
+            const float px = rightX - pw;
+            const float py = rowY + (rowH - ph) * 0.5f;
+            fillRounded(px, py, pw, ph, ph * 0.5f, pillOn ? ACCENT : 0xFFFFFF1C);
+            dText(right, px + pw * 0.5f, py + ph * 0.11f, smallSize, pillOn ? ON_DARK : DIM, 1);
+        } else if (rightMode == 3) {
+            dText(right, rightX - 0.003f * s, textY, rightSize, rc, 2);
+        }
+
+        if (C.showBadges && !r.badge.empty()) {
+            const float bs = 0.0098f * s;
+            const float bw = textW(r.badge.c_str(), bs) + 0.012f * s;
+            const float bh = 0.0160f * s;
+            const float bx = labelX + textW(label.c_str(), labelSize) + 0.008f * s;
+            const float by = rowY + (rowH - bh) * 0.5f;
+            const float limit = rightX - reserve - 0.008f * s;
+            if (bx + bw <= limit + 0.003f) {
+                fillRounded(bx, by, bw, bh, bh * 0.5f, withA(GOLD, 0x30));
+                dText(r.badge, bx + bw * 0.5f, by + bh * 0.10f, bs, GOLD, 1);
+            }
+        }
+    }
+
+    // Scrollbar
+    if (n > vis) {
+        const float sx = X + W - 0.0058f * s;
+        const float trackH = shown * ROW - 0.004f * s;
+        fillRounded(sx, top + 0.002f * s, 0.0020f * s, trackH, 0.001f * s, 0xFFFFFF18);
+        const float thumbH = std::max(0.018f * s, trackH * static_cast<float>(shown) / static_cast<float>(n));
+        const float frac = maxScroll > 0 ? static_cast<float>(fs.scroll) / static_cast<float>(maxScroll) : 0.0f;
+        fillRounded(sx, top + 0.002f * s + (trackH - thumbH) * frac, 0.0020f * s, thumbH, 0.0010f * s, ACCENT_SOFT);
+    }
+
+    // Description block with accent bar (fades and slides in when the selection changes)
+    const float dOff = (1.0f - descT) * 0.004f * s;
+    const int descAlpha = static_cast<int>(0xBD * (0.35f + 0.65f * descT));
+    dRect(X + PADX, descY + 0.001f * s, W - 2.0f * PADX, 0.001f * s, 0xFFFFFF14);
+    const Row& selRow = page->rows[static_cast<size_t>(fs.sel)];
+    std::string desc = selRow.desc;
+    if (desc.empty()) {
+        switch (selRow.kind) {
+            case RowKind::Submenu:
+                desc = L("Press ENTER to open.", "Нажмите ENTER, чтобы открыть.");
+                break;
+            case RowKind::Toggle:
+                desc = L("Press ENTER, LEFT or RIGHT to toggle.", "Нажмите ENTER, ВЛЕВО или ВПРАВО, чтобы переключить.");
+                break;
+            case RowKind::Choice:
+                desc = L("Press LEFT/RIGHT to change, ENTER to cycle.", "ВЛЕВО/ВПРАВО — изменить, ENTER — следующий вариант.");
+                break;
+            case RowKind::Action:
+                desc = L("Press ENTER to run.", "Нажмите ENTER, чтобы выполнить.");
+                break;
+            case RowKind::Info:
+                desc = L("Press ENTER to refresh.", "Нажмите ENTER, чтобы обновить.");
+                break;
+        }
+    }
+    const float descSize = 0.0130f * s;
+    const std::vector<std::string> lines = wrapText(desc, descSize, W - 2.0f * PADX - 0.010f * s, 2);
+    if (!lines.empty()) {
+        const float lineH = 0.0180f * s;
+        const float barH = lines.size() * lineH - 0.004f * s;
+        fillRounded(X + PADX, descY + 0.009f * s + dOff, 0.0028f * s, barH, 0.0014f * s, ACCENT_SOFT);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            dText(lines[i], X + PADX + 0.010f * s, descY + 0.008f * s + dOff + i * lineH, descSize,
+                  withA(0xBDCAD7, descAlpha), 0);
+        }
+    }
+
+    // Footer
+    fillRounded(X, footY, W, FOOT + R * 0.35f, R, surf(0x070B10, 0xFC));
+    dRect(X + R, footY, W - 2.0f * R, FOOT + R * 0.35f, surf(0x070B10, 0xFC));
+    dRect(X, footY, W, 0.0010f * s, 0xFFFFFF10);
+    const float footSize = 0.0115f * s;
+    const std::string hint = L(
+        "UP/DOWN  Move    ENTER  Select    ESC  Back",
+        "ВВЕРХ/ВНИЗ  Выбор    ENTER  Выбрать    ESC  Назад");
+    const std::string closeHint = L("F1  Close", "F1  Закрыть");
+    const float closeW = textW(closeHint.c_str(), footSize);
+    const std::string hintFit = fitText(hint, footSize, W - 2.0f * PADX - closeW - 0.010f * s);
+    dText(hintFit, X + PADX, footY + 0.0085f * s, footSize, DIM, 0);
+    dText(closeHint, X + W - PADX, footY + 0.0085f * s, footSize, ACCENT_SOFT, 2);
+
+    g_uiAlpha = 1.0f;
+
+    // Key assignment modal
+    if (g_captureBind >= 0 && g_captureBind < static_cast<int>(g_binds.size())) {
+        const BindEntry& b = g_binds[static_cast<size_t>(g_captureBind)];
+        const float mw = std::max(0.34f * s, 0.16f * s + textW(L(b.en, b.ru), 0.021f * s));
+        const float mh = 0.130f * s;
+        const float mx = 0.5f - mw * 0.5f;
+        const float my = 0.42f - mh * 0.5f;
+        const float mr = 0.012f * s;
+        dRect(0.0f, 0.0f, 1.0f, 1.0f, 0x000000B8);
+        fillRounded(mx + 0.004f * s, my + 0.006f * s, mw, mh, mr, 0x00000060);
+        fillRounded(mx, my, mw, mh, mr, surf(T.bg, 0xFC));
+        fillRoundedTop(mx, my, mw, 0.034f * s, mr, surf(T.header, 0xFC));
+        dRect(mx + mr, my, mw - 2.0f * mr, 0.0028f * s, T.accent);
+        dText(L("ASSIGN KEY", "НАЗНАЧЕНИЕ КЛАВИШИ"), mx + mw * 0.5f, my + 0.010f * s, 0.0140f * s, T.accent, 1);
+        dText(fitText(L(b.en, b.ru), 0.021f * s, mw - 0.030f * s), mx + mw * 0.5f, my + 0.046f * s, 0.021f * s, 0xFFFFFFFF, 1);
+        dText(L("Press a key...   ESC - cancel   DELETE - clear", "Нажмите клавишу...   ESC - отмена   DELETE - очистить"),
+              mx + mw * 0.5f, my + 0.094f * s, 0.0115f * s, T.dim, 1);
+    }
+}
+
+// Small always-on overlay shown while the menu is closed (Settings -> Coords & Speed HUD).
+static void drawHud() {
+    g_uiAlpha = 1.0f;
+    if (!C.showHud || !g_hudValid) return;
+    const Theme& T = currentTheme();
+    const float s = uiScale();
+    const float timeSize = 0.0160f * s;
+    const float lineSize = 0.0120f * s;
+    float contentW = textW(g_hudTime.c_str(), timeSize) + textW("ViceCheats", 0.0095f * s) + 0.016f * s;
+    contentW = std::max(contentW, textW(g_hudPos.c_str(), lineSize));
+    contentW = std::max(contentW, textW(g_hudSpeed.c_str(), lineSize));
+    contentW = std::max(contentW, textW(g_hudHeading.c_str(), 0.0115f * s));
+
+    const float X = 0.022f * s;
+    const float Y = 0.028f * s;
+    const float PAD = 0.010f * s;
+    const float W = contentW + 0.018f * s + PAD * 2.0f;
+    const float H = 0.062f * s;
+    const float R = 0.009f * s;
+
+    fillRounded(X + 0.002f * s, Y + 0.003f * s, W, H, R, 0x00000045);
+    fillRounded(X, Y, W, H, R, surf(T.bg, 0xE0));
+    fillRounded(X + PAD, Y + 0.010f * s, 0.0028f * s, H - 0.020f * s, 0.0014f * s, T.accent);
+
+    const float tx = X + PAD + 0.010f * s;
+    const float rx = X + W - PAD;
+    dText(g_hudTime, tx, Y + 0.0065f * s, timeSize, T.accent, 0);
+    dText("ViceCheats", rx, Y + 0.0090f * s, 0.0095f * s, withA(T.accent, 0xA0), 2);
+    dText(g_hudPos, tx, Y + 0.0270f * s, lineSize, T.text, 0);
+    dText(g_hudHeading, rx, Y + 0.0275f * s, 0.0115f * s, withA(T.accent, 0xC8), 2);
+    dText(g_hudSpeed, rx, Y + 0.0440f * s, lineSize, T.soft, 2);
+}

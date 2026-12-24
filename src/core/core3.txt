@@ -1,0 +1,331 @@
+// --- Weather / time ---------------------------------------------------------
+static const char* const kQuickWeathers[] = {
+    "sunny", "am_clear", "highpressure", "am_mixed", "fog", "am_fog",
+    "am_heavyrain", "am_thunder_storm", "am_thunder_lightning_au", "am_tropical_storm", "hurricane"
+};
+static const char* const kQuickWeatherNames[] = {
+    "Sunny", "Clear", "High pressure", "Mixed", "Fog", "Heavy fog",
+    "Heavy rain", "Thunderstorm", "Lightning", "Tropical storm", "Hurricane"
+};
+static const char* const kQuickWeatherNamesRu[] = {
+    "Солнечно", "Ясно", "Высокое давление", "Переменная облачность", "Туман", "Густой туман",
+    "Сильный дождь", "Гроза", "Молнии", "Тропический шторм", "Ураган"
+};
+static const int kQuickWeatherCount = 11;
+
+static const float kRain[] = {0.0f, 0.25f, 0.5f, 1.0f};
+static const char* const kRainNames[] = {"Off", "Light (0.25)", "Medium (0.50)", "Heavy (1.00)"};
+static const char* const kRainNamesRu[] = {"Выкл", "Слабый (0.25)", "Средний (0.50)", "Сильный (1.00)"};
+static const int kRainCount = 4;
+
+static const float kWind[] = {0.0f, 3.0f, 8.0f, 12.0f};
+static const char* const kWindNames[] = {"Calm (0)", "Breeze (3 m/s)", "Strong (8 m/s)", "Storm (12 m/s)"};
+static const char* const kWindNamesRu[] = {"Штиль (0)", "Лёгкий (3 м/с)", "Сильный (8 м/с)", "Шторм (12 м/с)"};
+static const int kWindCount = 4;
+
+static const float kWaves[] = {0.0f, 0.5f, 1.0f, 2.0f, 3.0f};
+static const char* const kWaveNames[] = {"Calm (x0.0)", "Small (x0.5)", "Normal (x1.0)", "Large (x2.0)", "Huge (x3.0)"};
+static const char* const kWaveNamesRu[] = {"Штиль (x0.0)", "Небольшие (x0.5)", "Обычные (x1.0)", "Большие (x2.0)", "Огромные (x3.0)"};
+static const int kWaveCount = 5;
+
+static const char* quickWeatherName(int idx) {
+    idx = ((idx % kQuickWeatherCount) + kQuickWeatherCount) % kQuickWeatherCount;
+    return g_language == 1 ? kQuickWeatherNamesRu[idx] : kQuickWeatherNames[idx];
+}
+static const char* rainName(int idx) {
+    idx = ((idx % kRainCount) + kRainCount) % kRainCount;
+    return g_language == 1 ? kRainNamesRu[idx] : kRainNames[idx];
+}
+static const char* windName(int idx) {
+    idx = ((idx % kWindCount) + kWindCount) % kWindCount;
+    return g_language == 1 ? kWindNamesRu[idx] : kWindNames[idx];
+}
+static const char* wavesName(int idx) {
+    idx = ((idx % kWaveCount) + kWaveCount) % kWaveCount;
+    return g_language == 1 ? kWaveNamesRu[idx] : kWaveNames[idx];
+}
+
+static void setWeatherName(const char* name, bool announce) {
+    if (!name || !*name) return;
+    MISC::SET_WEATHER_TYPE(joaat(name), TRUE, TRUE, TRUE, 0.0f, TRUE, FALSE);
+    g_currentWeather = name;
+    if (announce) notifyf2("Weather: %s", "Погода: %s", name);
+}
+
+static void setQuickWeather(int idx) {
+    idx = ((idx % kQuickWeatherCount) + kQuickWeatherCount) % kQuickWeatherCount;
+    S.weatherIdx = idx;
+    S.keepWeather = true;
+    setWeatherName(kQuickWeathers[idx], true);
+}
+
+static void normalWeather() {
+    S.keepWeather = false;
+    S.rainIdx = 0;
+    MISC::SET_RAIN(0.0f);
+    MISC::CLEAR_WEATHER_TYPE_PERSIST();
+    notifyMsg("Weather returned to normal", "Погода сброшена к обычной");
+}
+
+static void setRain(int idx) {
+    idx = ((idx % kRainCount) + kRainCount) % kRainCount;
+    S.rainIdx = idx;
+    MISC::SET_RAIN(kRain[idx]);
+    notifyf2("Rain: %s", "Дождь: %s", rainName(idx));
+}
+static void setWind(int idx) {
+    idx = ((idx % kWindCount) + kWindCount) % kWindCount;
+    S.windIdx = idx;
+    MISC::SET_WIND_SPEED(kWind[idx]);
+    notifyf2("Wind: %s", "Ветер: %s", windName(idx));
+}
+static void setWaves(int idx) {
+    idx = ((idx % kWaveCount) + kWaveCount) % kWaveCount;
+    S.wavesIdx = idx;
+    MISC::WATER_OVERRIDE_SET_STRENGTH(kWaves[idx]);
+    notifyf2("Waves: %s", "Волны: %s", wavesName(idx));
+}
+
+static const char* const kWindDirNames[] = {"North", "North-East", "East", "South-East", "South", "South-West", "West", "North-West"};
+static const char* const kWindDirNamesRu[] = {"Север", "Северо-восток", "Восток", "Юго-восток", "Юг", "Юго-запад", "Запад", "Северо-запад"};
+static const int kWindDirCount = 8;
+
+static const char* windDirName(int idx) {
+    idx = ((idx % kWindDirCount) + kWindDirCount) % kWindDirCount;
+    return g_language == 1 ? kWindDirNamesRu[idx] : kWindDirNames[idx];
+}
+
+static void setWindDir(int idx) {
+    idx = ((idx % kWindDirCount) + kWindDirCount) % kWindDirCount;
+    S.windDirIdx = idx;
+    // 0 = from the north, clockwise in 45-degree steps; the native takes radians.
+    const float rad = static_cast<float>(idx) * 45.0f * 0.01745329252f;
+    MISC::SET_WIND_DIRECTION(rad);
+    notifyf2("Wind direction: %s", "Направление ветра: %s", windDirName(idx));
+}
+
+static void applyGameTime(int hour, int minute, bool announce) {
+    hour = ((hour % 24) + 24) % 24;
+    minute = ((minute % 60) + 60) % 60;
+    S.hour = hour;
+    S.minute = minute;
+    g_lastTimeRead = nowMs();
+    CLOCK::SET_CLOCK_TIME(hour, minute, 0, TRUE);
+    if (announce) notifyf2("Time set to %02d:%02d", "Время установлено: %02d:%02d", hour, minute);
+}
+
+// --- Teleport ---------------------------------------------------------------
+static float holdHeight(const Vector3& d) { return std::max(150.0f, d.z + 50.0f); }
+
+static bool groundZ(const Vector3& at, float* out) {
+    alignas(16) float normal[4] = {};
+    alignas(16) float found = std::numeric_limits<float>::quiet_NaN();
+    Vector3 probe = at;
+    probe.z = 1000.0f;
+    const BOOL ok = MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(probe, reinterpret_cast<Any>(&found), reinterpret_cast<Any>(normal));
+    if (!ok || !std::isfinite(found) || found < -1000.0f || found > 5000.0f) return false;
+    *out = found;
+    return true;
+}
+
+static void startTeleportTo(const Vector3& dest, const char* labelEn, const char* labelRu, bool remember) {
+    if (g_tp.phase != 0) {
+        notifyMsg("A teleport is already in progress", "Телепортация уже выполняется");
+        return;
+    }
+    if (!std::isfinite(dest.x) || !std::isfinite(dest.y) || !std::isfinite(dest.z)) {
+        notifyMsg("No valid teleport destination", "Нет корректной точки назначения");
+        return;
+    }
+    Entity e = mover();
+    if (!existsEntity(e)) return;
+    if (remember) {
+        g_tp.undo.push_back(ENTITY::GET_ENTITY_COORDS(e, FALSE));
+        if (g_tp.undo.size() > 20) g_tp.undo.erase(g_tp.undo.begin());
+    }
+    const char* label = g_language == 1 ? labelRu : labelEn;
+    g_tp.dest = dest;
+    g_tp.hold = vec3(dest.x, dest.y, holdHeight(dest));
+    g_tp.phase = 1;
+    g_tp.loadedAt = 0;
+    g_tp.until = nowMs() + 10000;
+    teleportRaw(e, g_tp.hold);
+    STREAMING::REQUEST_COLLISION_AT_COORD(g_tp.hold);
+    notifyf2("Teleporting to %s...", "Телепортация: %s...", label ? label : "destination");
+}
+
+static void startWaypointTeleport() {
+    if (g_tp.phase != 0) {
+        notifyMsg("A teleport is already in progress", "Телепортация уже выполняется");
+        return;
+    }
+    if (!HUD::IS_WAYPOINT_ACTIVE()) {
+        notifyMsg("Set a waypoint on the map first", "Сначала поставьте точку маршрута на карте");
+        return;
+    }
+    const Vector3 wp = MAP::_GET_WAYPOINT_COORDS();
+    if (!std::isfinite(wp.x) || !std::isfinite(wp.y) || (std::fabs(wp.x) < 0.001f && std::fabs(wp.y) < 0.001f)) {
+        notifyMsg("No valid waypoint", "Некорректная точка маршрута");
+        return;
+    }
+    startTeleportTo(wp, "waypoint", "к точке маршрута", true);
+}
+
+static void returnToPreviousSpot() {
+    if (g_tp.phase != 0) {
+        notifyMsg("A teleport is already in progress", "Телепортация уже выполняется");
+        return;
+    }
+    if (g_tp.undo.empty()) {
+        notifyMsg("No previous spot to return to", "Нет предыдущего места для возврата");
+        return;
+    }
+    const Vector3 spot = g_tp.undo.back();
+    g_tp.undo.pop_back();
+    startTeleportTo(spot, "previous spot", "к прошлому месту", false);
+}
+
+static void cancelTeleport() {
+    if (g_tp.phase == 0) {
+        notifyMsg("No teleport in progress", "Телепортация не выполняется");
+        return;
+    }
+    Entity e = mover();
+    if (existsEntity(e)) ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
+    g_tp.phase = 0;
+    notifyMsg("Teleport cancelled", "Телепортация отменена");
+}
+
+static void tickTeleport() {
+    if (g_tp.phase == 0) return;
+    Entity e = mover();
+    if (!existsEntity(e)) {
+        g_tp.phase = 0;
+        return;
+    }
+    const ULONGLONG now = nowMs();
+    if (g_tp.phase == 2) {
+        STREAMING::REQUEST_COLLISION_AT_COORD(ENTITY::GET_ENTITY_COORDS(e, FALSE));
+        g_tp.loadedAt = ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(e) ? (g_tp.loadedAt ? g_tp.loadedAt : now) : 0;
+        if ((g_tp.loadedAt && now - g_tp.loadedAt >= 500) || now > g_tp.until) {
+            ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
+            g_tp.phase = 0;
+        }
+        return;
+    }
+    // phase 1: hold high above the destination while collision loads
+    STREAMING::REQUEST_COLLISION_AT_COORD(g_tp.hold);
+    const bool loaded = ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(e) != FALSE;
+    g_tp.loadedAt = loaded ? (g_tp.loadedAt ? g_tp.loadedAt : now) : 0;
+    float z = 0.0f;
+    const bool got = loaded && now - g_tp.loadedAt >= 500 && groundZ(g_tp.dest, &z);
+    if (got) {
+        g_tp.dest.z = z;
+        teleportEntity(e, vec3(g_tp.dest.x, g_tp.dest.y, z + 1.0f));
+        ENTITY::FREEZE_ENTITY_POSITION(e, TRUE);
+        g_tp.phase = 2;
+        g_tp.until = now + 5000;
+        g_tp.loadedAt = 0;
+        notifyMsg("Teleported to waypoint / destination", "Телепортация выполнена");
+        return;
+    }
+    if (now > g_tp.until) {
+        g_tp.phase = 0;
+        if (g_tp.dest.z > 1.0f && g_tp.dest.z < 4500.0f) {
+            teleportEntity(e, vec3(g_tp.dest.x, g_tp.dest.y, g_tp.dest.z + 1.0f));
+            notifyMsg("Ground did not load: placed at waypoint height",
+                      "Земля не загрузилась: игрок поставлен на высоту точки");
+        } else {
+            notifyMsg("No safe landing found at the destination", "Не найдено безопасное место для посадки");
+        }
+        return;
+    }
+    teleportRaw(e, g_tp.hold);
+}
+
+// --- Spawn / give -----------------------------------------------------------
+static void spawnVehicleFromModel(const SpawnModel& m) {
+    Ped p = me();
+    if (!existsEntity(p)) {
+        notifyMsg("Wait for the player to load", "Дождитесь загрузки игрока");
+        return;
+    }
+    Entity src = mover();
+    Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(src, vec3(0.0f, 5.5f, 0.5f));
+    const float heading = ENTITY::GET_ENTITY_HEADING(src);
+    Vehicle v{};
+    if (!pSpawnVehicle || !pSpawnVehicle(m.key, at, heading, &v) || !v.valid()) {
+        notifyf2("Could not spawn: %s", "Не удалось заспавнить: %s", m.name);
+        logf("spawnVehicle failed for %s", m.name);
+        return;
+    }
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, TRUE);
+    VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(v, TRUE, 0, TRUE);
+    PED::SET_PED_INTO_VEHICLE(me(), v, -1);
+    g_lastSpawned = v;
+    // Remember the most recent models (newest first, up to 10) for the "Recently Spawned" page.
+    for (size_t i = 0; i < g_recentSpawns.size(); ++i) {
+        if (g_recentSpawns[i].key == m.key) {
+            g_recentSpawns.erase(g_recentSpawns.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    g_recentSpawns.insert(g_recentSpawns.begin(), m);
+    if (g_recentSpawns.size() > 10) g_recentSpawns.resize(10);
+    notifyf2("Spawned: %s", "Заспавнено: %s", m.name);
+}
+
+static void giveWeaponByEntry(const GiveWeapon& w) {
+    Ped p = me();
+    if (!existsEntity(p)) {
+        notifyMsg("Wait for the player to load", "Дождитесь загрузки игрока");
+        return;
+    }
+    bool given = false;
+    if (pGiveWeapon && !WEAPON::HAS_PED_GOT_WEAPON(p, w.key, 0, FALSE)) {
+        given = pGiveWeapon(p, w.key) != FALSE;
+        // giveWeapon waits a few frames; refresh the ped reference
+        p = me();
+    }
+    if (WEAPON::HAS_PED_GOT_WEAPON(p, w.key, 0, FALSE)) {
+        WEAPON::SET_CURRENT_PED_WEAPON(p, w.key, TRUE, 0, FALSE, FALSE, 0);
+        if (given) notifyf2("Received & equipped: %s", "Получено и экипировано: %s", w.name);
+        else notifyf2("Equipped: %s", "Экипировано: %s", w.name);
+    } else {
+        notifyf2("Could not give weapon: %s", "Не удалось выдать оружие: %s", w.name);
+        logf("giveWeapon failed for %s (0x%08X)", w.name, w.key);
+    }
+}
+
+// --- Money ------------------------------------------------------------------
+static int cashBalance() {
+    Ped p = me();
+    if (!existsEntity(p)) return -1;
+    const int inv = INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED(p);
+    if (!inv) return -1;
+    const int n = INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID(inv, 0x7C407083, TRUE);
+    return n < 0 ? 0 : n;
+}
+
+static void giveCash(int times) {
+    if (!pAddStoryCash) {
+        notifyMsg("Story cash export is unavailable", "Экспорт наличных недоступен");
+        return;
+    }
+    int ok = 0;
+    for (int i = 0; i < times; ++i) {
+        if (!pAddStoryCash()) break;
+        ++ok;
+    }
+    if (ok == 0) {
+        notifyMsg("Cash could not be added (wallet may be full)", "Не удалось добавить наличные (кошелёк заполнен)");
+    } else if (ok < times) {
+        notifyf2("Added $%d story cash (wallet cap reached)", "Добавлено $%d наличных (достигнут лимит кошелька)", ok * 250000);
+    } else {
+        notifyf2("Added $%d story cash", "Добавлено $%d наличных", ok * 250000);
+    }
+    g_cashIgnoreUntil = nowMs() + 1200;
+    g_cash = cashBalance();
+    g_lastCash = g_cash;
+}
+

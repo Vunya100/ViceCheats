@@ -1,0 +1,299 @@
+// ViceCheats - UI, themes, pages and input handling (v0.2, by vunya100).
+// Coordinates are 0..1 of the window (ViceHook overlay): origin top-left.
+
+#pragma once
+
+// ---------------------------------------------------------------------------
+// Themes (all dark; the accent and surfaces come from here)
+// ---------------------------------------------------------------------------
+struct Theme {
+    const char* nameEn;
+    const char* nameRu;
+    uint32_t bg;
+    uint32_t header;
+    uint32_t sel;
+    uint32_t accent;
+    uint32_t text;
+    uint32_t dim;
+    uint32_t soft;
+};
+
+static const Theme kThemes[] = {
+    {"Midnight Mint", "Тёмная мята", 0x0A0E14FF, 0x111925FF, 0x173A36FF, 0x2EE6A8FF, 0xE6EDF5FF, 0x8494A8FF, 0xB8C6D6FF},
+    {"Neon Violet", "Неоновая фиалка", 0x0B0916FF, 0x16122AFF, 0x2A2152FF, 0xB388FFFF, 0xECE8FFFF, 0x8F88ABFF, 0xC6BFE3FF},
+    {"Crimson Night", "Багровая ночь", 0x120A0EFF, 0x211118FF, 0x3D1B27FF, 0xFF5A6EFF, 0xF5E6EAFF, 0xA58B93FF, 0xD9BEC6FF},
+    {"Amber Dusk", "Янтарные сумерки", 0x100E0AFF, 0x201B11FF, 0x3A2C15FF, 0xFFB547FF, 0xF5EEDFFF, 0xA89B85FF, 0xD9CFBCFF},
+    {"Deep Ocean", "Глубокий океан", 0x08101AFF, 0x0F1E30FF, 0x163650FF, 0x4FC3F7FF, 0xE4F1FAFF, 0x86A0B5FF, 0xB9D1E2FF},
+    {"Vice Rose", "Vice Rose", 0x100A18FF, 0x20112EFF, 0x3B1A4AFF, 0xFF4FD8FF, 0xF5E8FAFF, 0xA08DAEFF, 0xD7C2E3FF},
+    {"Graphite", "Графит", 0x0D0F12FF, 0x181B20FF, 0x2B313BFF, 0xE6EDF3FF, 0xF2F5F8FF, 0x8D97A3FF, 0xC2CAD3FF},
+    {"Toxic Lime", "Токсичный лайм", 0x0A100BFF, 0x132115FF, 0x1F3A22FF, 0xB6FF3BFF, 0xEDF5E1FF, 0x8FA784FF, 0xC5D6BAFF},
+    {"Blood Moon", "Кровавая луна", 0x140A0AFF, 0x251313FF, 0x431B1BFF, 0xFF4747FF, 0xF7E6E6FF, 0xAE8A8AFF, 0xDFBEBEFF},
+};
+static_assert(sizeof(kThemes) / sizeof(kThemes[0]) == kThemeCount, "theme table size");
+
+static const Theme& currentTheme() { return kThemes[clampi(C.theme, 0, kThemeCount - 1)]; }
+static const char* themeName(int i) {
+    i = clampi(i, 0, kThemeCount - 1);
+    return g_language == 1 ? kThemes[i].nameRu : kThemes[i].nameEn;
+}
+
+static const float kUiScales[] = {0.90f, 1.0f, 1.12f};
+static const char* const kUiScaleNamesEn[] = {"Small (90%)", "Normal (100%)", "Large (112%)"};
+static const char* const kUiScaleNamesRu[] = {"Мелкий (90%)", "Обычный (100%)", "Крупный (112%)"};
+static const float kOpacityPct[] = {85.0f, 92.0f, 100.0f};
+static const char* const kOpacityNamesEn[] = {"85%", "92%", "100%"};
+static const char* const kOpacityNamesRu[] = {"85%", "92%", "100%"};
+
+static const char* uiScaleName(int i) {
+    i = clampi(i, 0, 2);
+    return g_language == 1 ? kUiScaleNamesRu[i] : kUiScaleNamesEn[i];
+}
+static const char* opacityName(int i) {
+    i = clampi(i, 0, 2);
+    return g_language == 1 ? kOpacityNamesRu[i] : kOpacityNamesEn[i];
+}
+static inline float uiScale() { return kUiScales[clampi(C.uiScale, 0, 2)]; }
+
+// ---------------------------------------------------------------------------
+// Text measuring helpers (cached: getTextWidth builds a DirectWrite layout)
+// ---------------------------------------------------------------------------
+static std::unordered_map<int, std::unordered_map<std::string, float>> g_wcache;
+
+static float textW(const char* s, float size) {
+    if (!s || !*s) return 0.0f;
+    const int sk = static_cast<int>(std::lround(size * 100000.0f));
+    auto outer = g_wcache.find(sk);
+    if (outer != g_wcache.end()) {
+        auto it = outer->second.find(s);
+        if (it != outer->second.end()) return it->second;
+    }
+    float w = pGetTextWidth ? pGetTextWidth(s, size) : 0.0f;
+    if (w > 0.0f) {
+        auto& m = g_wcache[sk];
+        if (m.size() > 6000) m.clear();
+        m.emplace(s, w);
+        return w;
+    }
+    // Fallback estimate for a 16:9 window (size is a fraction of height, result of width).
+    return static_cast<float>(std::strlen(s)) * size * 0.31f;
+}
+
+static size_t utf8SafeLen(const std::string& s, size_t len) {
+    if (len >= s.size()) return s.size();
+    while (len > 0 && (static_cast<unsigned char>(s[len]) & 0xC0) == 0x80) --len;
+    return len;
+}
+
+static std::string fitText(const std::string& text, float size, float maxW) {
+    if (text.empty()) return std::string();
+    if (maxW <= 0.0f) return "...";
+    if (textW(text.c_str(), size) <= maxW) return text;
+    size_t lo = 0, hi = text.size();
+    while (lo < hi) {
+        size_t mid = (lo + hi + 1) / 2;
+        mid = utf8SafeLen(text, mid);
+        if (mid <= lo) {
+            hi = mid > 0 ? mid - 1 : 0;
+            continue;
+        }
+        const std::string cand = text.substr(0, mid) + "...";
+        if (textW(cand.c_str(), size) <= maxW) lo = mid;
+        else hi = mid - 1;
+    }
+    if (lo == 0) return "...";
+    return text.substr(0, utf8SafeLen(text, lo)) + "...";
+}
+
+static std::vector<std::string> wrapText(const std::string& text, float size, float maxW, int maxLines) {
+    std::vector<std::string> lines;
+    if (text.empty()) return lines;
+    std::string cur;
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && text[i] == ' ') ++i;
+        size_t j = i;
+        while (j < text.size() && text[j] != ' ') ++j;
+        if (j == i) break;
+        const std::string word = text.substr(i, j - i);
+        i = j;
+        if (cur.empty()) {
+            cur = word;
+        } else if (textW((cur + " " + word).c_str(), size) <= maxW) {
+            cur += " ";
+            cur += word;
+        } else {
+            lines.push_back(cur);
+            cur = word;
+        }
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    if (static_cast<int>(lines.size()) > maxLines) {
+        lines.resize(static_cast<size_t>(maxLines));
+        lines.back() = fitText(lines.back() + " ...", size, maxW);
+    }
+    for (std::string& l : lines) l = fitText(l, size, maxW);
+    return lines;
+}
+
+static std::string formatMoney(int v) {
+    if (v < 0) return L("unavailable", "недоступно");
+    char raw[32];
+    std::snprintf(raw, sizeof(raw), "%d", v);
+    std::string digits(raw);
+    std::string out;
+    int count = 0;
+    for (int i = static_cast<int>(digits.size()) - 1; i >= 0; --i) {
+        out.push_back(digits[static_cast<size_t>(i)]);
+        ++count;
+        if (count % 3 == 0 && i > 0) out.push_back(',');
+    }
+    std::reverse(out.begin(), out.end());
+    return "$" + out;
+}
+
+// ---------------------------------------------------------------------------
+// Menu model
+// ---------------------------------------------------------------------------
+struct Page;
+using PagePtr = std::shared_ptr<Page>;
+
+enum class RowKind { Action, Toggle, Choice, Submenu, Info };
+
+struct Row {
+    RowKind kind = RowKind::Action;
+    std::string label;
+    std::string desc;
+    std::string badge;
+    std::function<bool()> toggleGet;
+    std::function<void(bool)> toggleSet;
+    std::function<std::string()> valueFn;
+    std::function<void(int)> change;
+    std::function<void()> action;
+    std::function<PagePtr()> open;
+};
+
+struct Page {
+    std::string title;
+    std::vector<Row> rows;
+};
+
+static bool g_pageNeedsRebuild = false;
+
+static Row makeAction(const std::string& label, const std::string& desc, std::function<void()> fn,
+                      const char* badge = nullptr) {
+    Row r;
+    r.kind = RowKind::Action;
+    r.label = label;
+    r.desc = desc;
+    r.action = std::move(fn);
+    if (badge) r.badge = badge;
+    return r;
+}
+
+// apply returns false when it failed and already reported; the ON/OFF notice is then skipped.
+static Row makeToggle(const std::string& label, const std::string& desc, bool* flag,
+                      std::function<bool(bool)> apply = {}, const char* badge = nullptr) {
+    Row r;
+    r.kind = RowKind::Toggle;
+    r.label = label;
+    r.desc = desc;
+    if (badge) r.badge = badge;
+    r.toggleGet = [flag]() { return *flag; };
+    r.toggleSet = [flag, apply, label](bool on) {
+        *flag = on;
+        bool ok = true;
+        if (apply) ok = apply(on);
+        if (ok) notifyf2("%s: %s", "%s: %s", label.c_str(), on ? stateOn() : stateOff());
+    };
+    return r;
+}
+
+static Row makeChoice(const std::string& label, const std::string& desc, std::function<std::string()> valueFn,
+                      std::function<void(int)> change, const char* badge = nullptr) {
+    Row r;
+    r.kind = RowKind::Choice;
+    r.label = label;
+    r.desc = desc;
+    r.valueFn = std::move(valueFn);
+    r.change = std::move(change);
+    if (badge) r.badge = badge;
+    return r;
+}
+
+static Row makeSub(const std::string& label, const std::string& desc, std::function<PagePtr()> open,
+                   const char* badge = nullptr) {
+    Row r;
+    r.kind = RowKind::Submenu;
+    r.label = label;
+    r.desc = desc;
+    r.open = std::move(open);
+    if (badge) r.badge = badge;
+    return r;
+}
+
+static Row makeInfo(const std::string& label, const std::string& desc, std::function<std::string()> valueFn,
+                    std::function<void()> action = {}, const char* badge = nullptr) {
+    Row r;
+    r.kind = RowKind::Info;
+    r.label = label;
+    r.desc = desc;
+    r.valueFn = std::move(valueFn);
+    r.action = std::move(action);
+    if (badge) r.badge = badge;
+    return r;
+}
+
+// ---------------------------------------------------------------------------
+// Page declarations
+// ---------------------------------------------------------------------------
+static PagePtr pageRoot();
+static PagePtr pagePlayer();
+static PagePtr pageMovement();
+static PagePtr pageVehicle();
+static PagePtr pageWeapons();
+static PagePtr pageSpawnGroups();
+static PagePtr pageSpawnModels(int group);
+static PagePtr pageRecentSpawns();
+static PagePtr pageWeaponGroups();
+static PagePtr pageWeaponModels(int group);
+static PagePtr pageWorld();
+static PagePtr pageWeather();
+static PagePtr pageAllWeathers();
+static PagePtr pageTime();
+static PagePtr pageMoney();
+static PagePtr pageTeleport();
+static PagePtr pageSettings();
+static PagePtr pageKeybinds();
+static PagePtr pageAbout();
+
+// Defined in ui5 (input); declared here for page actions.
+static void clearPendingHits();
+
+static const char* spawnGroupTitleRu(int i) {
+    static const char* const ru[kSpawnGroupCount] = {
+        "Скорая помощь", "Велосипеды и самокаты", "Лодки для рыбалки", "Лодки разные", "Парусные лодки",
+        "Малые лодки", "Скоростные лодки", "Спортивные лодки", "Болотоходы", "Туристические лодки",
+        "Рабочие лодки", "Яхты", "Автобусы", "Классические авто", "Компактные авто",
+        "Кабриолеты", "Купе", "Кастомные авто", "Электроавто", "Гиперкары",
+        "Люкс-авто", "Маскл-кары", "Внедорожники", "Пикапы", "Седаны",
+        "Спорткары", "Классические спорткары", "Суперкары", "Кроссоверы", "Береговая охрана",
+        "Стройтехника", "Сельхозтехника", "Пожарные", "Самолёты и вертолёты", "Промышленный транспорт",
+        "Военный транспорт", "Мотоциклы", "Полиция", "Квадроциклы", "Охрана",
+        "Прицепы", "Поезда", "Грузовики", "Спецтехника", "Фургоны"
+    };
+    if (i < 0 || i >= kSpawnGroupCount) return "";
+    return g_language == 1 ? ru[i] : kSpawnGroups[i].title;
+}
+
+static const char* weaponGroupTitleRu(int i) {
+    static const char* const ru[] = {
+        "Пистолеты", "Револьверы", "ПП", "Дробовики", "Автоматы", "Тактические винтовки",
+        "Снайперские винтовки", "Пулемёты", "Ракетницы", "Метательное", "Особое",
+        "Ближний бой", "Инструменты", "Спортивное", "Прочее"
+    };
+    const int n = static_cast<int>(sizeof(kWeapons) / sizeof(kWeapons[0]));
+    if (i < 0 || i >= n) return "";
+    if (g_language != 1) return kWeapons[i].title;
+    return i < static_cast<int>(sizeof(ru) / sizeof(ru[0])) ? ru[i] : kWeapons[i].title;
+}
+
