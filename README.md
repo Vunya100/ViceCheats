@@ -1,10 +1,10 @@
-# VIceCheats
+# ViceCheats
 
-**VIceCheats** — открытый трейнер для одиночной игры **GTA VI (Xbox-сборка 1.0.2.1)** под
+**ViceCheats** — открытый трейнер для одиночной игры **GTA VI (Xbox-сборка 1.0.2.1)** под
 [VODKA](https://vodka.build/) + **ViceHook 0.10.1+**. Тёмный анимированный интерфейс, русский и английский
-языки, 9 цветовых тем, 60+ функций и собственные назначаемые клавиши (по умолчанию ничего не назначено).
+языки, 12 цветовых тем, 70+ функций, ESP и HUD-оверлеи и собственные назначаемые клавиши (по умолчанию ничего не назначено).
 
-- **Версия:** 0.2
+- **Версия:** 1.0
 - **Автор:** vunya100
 - **Платформа:** Windows x64, GTA VI Xbox build 1.0.2.1, ViceHook 0.10.1+ (проверено на 0.10.1)
 - **Лицензия:** MIT ([LICENSE](LICENSE)); сторонние компоненты — в [NOTICE.md](NOTICE.md)
@@ -17,13 +17,21 @@
 ## Возможности
 
 ### Интерфейс
-- Тёмная карточка меню с плавными анимациями: появление, переходы страниц, скользящее выделение,
-  затухание описания и пульсация акцента. Анимации можно полностью выключить в настройках.
-- **9 тёмных тем:** Midnight Mint, Neon Violet, Crimson Night, Amber Dusk, Deep Ocean, Vice Rose,
-  Graphite, Toxic Lime, Blood Moon.
+- Тёмная карточка меню с выразительными анимациями: появление карточки со сдвигом и мягким
+  «доводом» (overshoot), каскад строк при смене страницы, скользящее выделение с вспышкой,
+  затухание и слайд описания, бегущий блик в шапке и пульсация акцента. Всё построено на времени
+  (а не на числе кадров), поэтому выглядит плавно даже при низком FPS; анимации можно полностью
+  выключить в настройках.
+- Шапка с логотипом-плиткой, названием, чипом версии, подписью «от vunya100», заголовком страницы,
+  часами и счётчиком страниц; подвал с чипами клавиш (`ВВЕРХ/ВНИЗ`, `ENTER`, `ESC`) и кнопкой `F1 Закрыть`.
+- **Список активных функций** — компактная панель в правом верхнем углу с перечнем включённых
+  функций, пока меню закрыто (включается в настройках, ключ `active_list`).
+- **12 тёмных тем:** Midnight Mint, Neon Violet, Crimson Night, Amber Dusk, Deep Ocean, Vice Rose,
+  Graphite, Toxic Lime, Blood Moon, Sunset Drive, Arctic Frost, Royal Gold.
 - Язык интерфейса и уведомлений: **English / Русский**.
 - Масштаб интерфейса (мелкий / обычный / крупный), прозрачность карточки (85% / 92% / 100%),
-  затемнение фона, часы в шапке, метки `NEW`, опциональный HUD с часами, координатами, курсом и скоростью.
+  затемнение фона, часы в шапке (кэшируются, без вызовов каждый кадр), метки `NEW`, опциональный HUD
+  с часами, координатами, курсом, скоростью и данными машины, а также стеклянный спидометр.
 - Описания у каждого пункта, счётчик страниц, прокрутка длинных списков, подсказки в подвале.
 - Настройки, привязки клавиш и сохранённые места хранятся рядом с `ViceCheats.asi` в файле `ViceCheats.ini`.
 
@@ -31,26 +39,47 @@
 - God Mode, Semi God Mode, Full Focus, Heal Player, Clean Player
 - Health Regeneration: Off / Normal / x2 / x5 / x10 HP в секунду
 - Max Health: Default / 250 / 500 / 1000
-- Drunk Mode, Freeze Position, Infinite Stamina, No Cops, Dumber Cops
+- Drunk Mode, Freeze Position, Infinite Stamina, **Infinite Breath** (не задохнуться под водой)
+- **Recruit Bodyguards** — до 3 ближайших пешеходов становятся союзниками: 500 HP, высокая
+  точность, бесконечный боезапас и следование за игроком
+- No Cops, Dumber Cops
 - Wanted Stars (0–5), Always Good Deeds, Invisible, No Ragdoll
 
 ### Передвижение (`Movement`)
 - Noclip (W/S — вперёд/назад, SPACE/CTRL — вверх/вниз, SHIFT — ускорение)
 - Run Speed, Fly Speed, Super Jump
-- Fly Vehicle (полёт на текущем транспорте по направлению камеры)
+- **Fly Vehicle** — аркадный полёт на текущем транспорте: W/S — тяга по направлению камеры,
+  SPACE/CTRL — вверх/вниз, SHIFT — ускорение, плавное демпфирование и зависание без ввода
 - Blink Forward — рывок на 10 метров вперёд
+- **Teleport Forward (30 м)** и **Teleport Up (25 м)** — перенос игрока или машины вперёд по
+  направлению взгляда или на 25 метров вверх (отменяется через Return to Previous Spot)
 
 ### Транспорт (`Vehicle`)
-- Repair Vehicle, Vehicle God Mode, Auto Repair, Vehicle Power, Vehicle Boost, Flip Vehicle
+- Repair Vehicle, Vehicle God Mode, Auto Repair, Vehicle Power, Top Speed (сток / x1.5 / x2 / x3),
+  Vehicle Boost, Flip Vehicle
+- **Reinforced Vehicle** — шины не прокалываются, колёса не ломаются, двигатель и бак не загораются
+- **Drift Mode** — сниженное сцепление шин: машина уходит в управляемое скольжение
 - Fly Vehicle, Auto Drive (машина едет сама), Drive to Waypoint (едет к точке маршрута)
+- Full Beam (дальний свет), Keep Engine On (не глушить двигатель)
 - Seatbelt, Vehicle Invisible, Delete Last Spawned
 - Clean Vehicle, Fix Tyres, Stop Vehicle, Launch Vehicle, Enter Nearest Vehicle
 - Open/Close Doors, Roll Windows Down/Up, Siren (выкл / только маячки / маячки со звуком),
   Next Radio Station
 - **Spawn Vehicle:** 45 категорий и 325 моделей, а также страница **Recently Spawned** (последние 10 машин)
 
+### Визуал и ESP (`Visuals & ESP`)
+- **ESP: Pedestrians / Vehicles** — рамки вокруг ближайших пешеходов и транспорта: тёмная обводка,
+  цветной контур, яркие уголки и засечка, заливка, полоса здоровья с бликом и подпись на тёмной
+  плашке (тип, дистанция, здоровье). Плашки не наезжают друг на друга и не перекрывают рамку;
+  обновление 4 раза в секунду, отрисовка в экранных координатах
+- ESP: Show Health, ESP: Show Labels, ESP Range (50 / 100 / 150 / 250 / 400 м)
+- **No Camera Shake** — убирает тряску камеры от взрывов, аварий и скорости
+- **Crosshair** — прицел в центре экрана: Cross, Dot, Circle, Cross + Dot
+- **Speedometer** — стеклянный спидометр в углу во время езды: скорость, название машины и её состояние
+- Coords & Speed HUD — часы, координаты, курс, скорость и строка текущего транспорта
+
 ### Оружие (`Weapons & Aim`)
-- Infinite Ammo, Infinite Reserve Ammo, Refill Ammo
+- Infinite Ammo, Infinite Reserve Ammo, **Rapid Fire**, Refill Ammo
 - No Recoil, No Spread, Explosive Ammo, One Shot Kill, Perfect Accuracy
 - **Give Weapon:** 15 категорий оружия
 
@@ -81,7 +110,8 @@
 
 ### Настройки (`Settings`)
 - Language, Theme, UI Scale, Menu Opacity, Dim Background, Animations
-- Header Clock, Show NEW Badges, Coords & Speed HUD
+- Header Clock, Show NEW Badges, Coords & Speed HUD (Speedometer также доступен на странице «Визуал и ESP»)
+- **Active Effects Overlay** — список активных функций в правом верхнем углу при закрытом меню
 - **Keybinds** — назначение клавиш (см. ниже), сброс всех клавиш
 - Auto-save, Save Settings Now, Reset Settings
 - **About ViceCheats** — версия, автор, версия ViceHook, сборка игры, количество тем
@@ -97,7 +127,7 @@
 1. Установите [VODKA](https://vodka.build/) и `ViceHook.dll` (0.10.1 или новее) в папку `mods`:
    `%LOCALAPPDATA%\VODKA\mods\`.
 2. Скопируйте `ViceCheats.asi` из раздела **Releases** (или из `dist/` после сборки) в ту же папку `mods`.
-3. Запустите игру. После загрузки появится уведомление `ViceCheats 0.2 loaded. Press F1.`
+3. Запустите игру. После загрузки появится уведомление `ViceCheats 1.0 loaded. Press F1.`
 4. Нажмите **F1**, чтобы открыть или закрыть меню.
 
 При первом сохранении рядом с `ViceCheats.asi` создаётся `ViceCheats.ini`.
@@ -130,16 +160,17 @@
 <details>
 <summary>ID для <code>bind_</code> (для ручного редактирования INI)</summary>
 
-**Переключатели (36):** `god`, `semigod`, `focus`, `stamina`, `nocops`, `dumbercops`, `gooddeeds`,
-`invis`, `noragdoll`, `superjump`, `drunk`, `freeze`, `noclip`, `vgod`, `autorepair`, `flyveh`,
-`seatbelt`, `vinvis`, `autodrive`, `infammo`, `infreserve`, `norecoil`, `nospread`, `explosive`,
-`oneshot`, `accuracy`, `dumbpeople`, `npcignore`, `pedsflee`, `nopeds`, `notraffic`, `nightvision`,
-`thermal`, `lockweather`, `freezetime`, `cashmult`.
+**Переключатели (47):** `god`, `semigod`, `focus`, `stamina`, `breath`, `nocops`, `dumbercops`, `gooddeeds`,
+`invis`, `noragdoll`, `superjump`, `drunk`, `freeze`, `noclip`, `vgod`, `autorepair`, `vehreinforced`,
+`drift`, `flyveh`, `seatbelt`, `vinvis`, `autodrive`, `fullbeam`, `keepengine`, `esppeds`, `espveh`,
+`camshake`, `crosshair`, `speedo`, `infammo`, `infreserve`, `rapidfire`, `norecoil`, `nospread`,
+`explosive`, `oneshot`, `accuracy`, `dumbpeople`, `npcignore`, `pedsflee`, `nopeds`, `notraffic`,
+`nightvision`, `thermal`, `lockweather`, `freezetime`, `cashmult`.
 
-**Действия (28):** `heal`, `repair`, `tpwaypoint`, `tpprev`, `saveloc`, `goloc`, `addcash`,
-`cleararea`, `boost`, `flip`, `nearestcar`, `lightning`, `blink`, `clean`, `refill`, `drivewp`,
-`cleancar`, `fixtyres`, `stopcar`, `opendoors`, `closedoors`, `winopen`, `winclose`, `radionext`,
-`launchcar`, `siren`, `explode`, `panic`.
+**Действия (31):** `heal`, `repair`, `tpwaypoint`, `tpprev`, `saveloc`, `goloc`, `addcash`,
+`cleararea`, `boost`, `flip`, `nearestcar`, `lightning`, `blink`, `tpfwd`, `tpup`, `bodyguards`,
+`clean`, `refill`, `drivewp`, `cleancar`, `fixtyres`, `stopcar`, `opendoors`, `closedoors`,
+`winopen`, `winclose`, `radionext`, `launchcar`, `siren`, `explode`, `panic`.
 
 </details>
 
@@ -150,7 +181,7 @@
 Файл создаётся автоматически рядом с `ViceCheats.asi`. Пример:
 
 ```ini
-# ViceCheats 0.2 settings (vunya100)
+# ViceCheats 1.0 settings (vunya100)
 language=1
 theme=4
 ui_scale=1
@@ -159,6 +190,8 @@ dim_background=1
 show_clock=1
 show_badges=1
 show_hud=0
+show_speedo=0
+active_list=1
 autosave=1
 animations=1
 bind_noclip=113
@@ -169,10 +202,10 @@ loc1=123.450,-456.780,12.340
 | Ключ | Значения | Описание |
 | --- | --- | --- |
 | `language` | `0` / `1` | `0` — English, `1` — Русский |
-| `theme` | `0`–`8` | Индекс темы (порядок как в меню) |
+| `theme` | `0`–`11` | Индекс темы (порядок как в меню) |
 | `ui_scale` | `0`–`2` | Мелкий / обычный / крупный интерфейс |
 | `opacity` | `0`–`2` | Прозрачность фона: 85% / 92% / 100% |
-| `dim_background`, `show_clock`, `show_badges`, `show_hud`, `autosave`, `animations` | `0` / `1` | Переключатели интерфейса |
+| `dim_background`, `show_clock`, `show_badges`, `show_hud`, `show_speedo`, `active_list`, `autosave`, `animations` | `0` / `1` | Переключатели интерфейса (`speedometer` — синоним `show_speedo`; `active_list` — список активных функций) |
 | `bind_<id>` | `0`–`255` | Виртуальный код клавиши Windows (например, `113` = F2); отсутствие ключа = не назначено |
 | `loc1`–`loc3` | `x,y,z` | Сохранённые координаты телепорта |
 
@@ -199,7 +232,7 @@ $env:ZIG = "C:\path\to\zig.exe"
 
 python build.py            # собрать dist/ViceCheats.asi
 python build.py --src      # только сгенерировать build/main.cpp и part*.hpp
-python build.py --release  # собрать и упаковать dist/ViceCheats-v0.2.zip
+python build.py --release  # собрать и упаковать dist/ViceCheats-v1.0.zip
 python tools/check_natives.py   # проверить, что все вызовы нативов есть в include/natives.h
 ```
 
@@ -226,8 +259,9 @@ tools/check_natives.py     проверка используемых натив�
 
 - Только одиночная игра и сборка **1.0.2.1**; на других сборках часть функций может не работать.
 - Трейнер не предназначен для онлайн-режимов.
-- Некоторые функции (например, сирена и авто-вождение) опираются на нативы, проверенные в ViceMenu
-  на сборке 1.0.2.1; на других версиях игры поведение не гарантируется.
+- Некоторые функции (сирена, авто-вождение, ESP, макс. скорость) опираются на нативы, проверенные
+  на сборке 1.0.2.1; на других версиях игры поведение не гарантируется. Если экранная проекция
+  недоступна, ESP просто не рисуется и игра не затрагивается.
 - Используйте на свой риск; делайте резервные копии сохранений.
 
 ---
@@ -243,10 +277,15 @@ tools/check_natives.py     проверка используемых натив�
 
 ## English summary
 
-**ViceCheats v0.2** is an open-source single-player trainer for **GTA VI (Xbox build 1.0.2.1)** running on
-**VODKA + ViceHook 0.10.1+**. It features an animated dark UI, 9 themes, English/Russian localisation,
-user-assigned keybinds (nothing is bound by default), 3 saved teleport slots, and 60+ cheats covering
-player, movement, vehicles, weapons, NPCs, weather, time, money and teleportation.
+**ViceCheats v1.0** is an open-source single-player trainer for **GTA VI (Xbox build 1.0.2.1)** running on
+**VODKA + ViceHook 0.10.1+**. It features a cached, smooth animated dark UI, 12 themes, English/Russian
+localisation, user-assigned keybinds (nothing is bound by default), 3 saved teleport slots, and 70+ cheats
+covering player, movement, vehicles, weapons, NPCs, weather, time, money and teleportation — plus ESP boxes
+for peds and vehicles (bright brackets, health bar, anti-overlap label plates), a custom crosshair, a glass
+speedometer, an active-effects overlay, and arcade vehicle flight (W/S along the camera, SPACE/CTRL up/down,
+SHIFT boost, smooth hover). New in this build: Infinite Breath, Rapid Fire, Reinforced Vehicle, Drift Mode,
+No Camera Shake, Recruit Bodyguards, Teleport Forward/Up, and a redesigned animated menu with a clean
+header and fixed key-hint footer.
 
 - **Install:** copy `ViceCheats.asi` into `%LOCALAPPDATA%\VODKA\mods\`, start the game, press `F1`.
 - **Controls:** `F1` toggle menu, arrows navigate/change, `Enter` select, `Esc` back; custom keys are set in
