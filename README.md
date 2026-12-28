@@ -4,7 +4,7 @@
 [VODKA](https://vodka.build/) + **ViceHook 0.10.1+**. Тёмный анимированный интерфейс, русский и английский
 языки, 12 цветовых тем, 70+ функций, ESP и HUD-оверлеи и собственные назначаемые клавиши (по умолчанию ничего не назначено).
 
-- **Версия:** 1.0
+- **Версия:** 1.2
 - **Автор:** vunya100
 - **Платформа:** Windows x64, GTA VI Xbox build 1.0.2.1, ViceHook 0.10.1+ (проверено на 0.10.1)
 - **Лицензия:** MIT ([LICENSE](LICENSE)); сторонние компоненты — в [NOTICE.md](NOTICE.md)
@@ -44,17 +44,31 @@
   точность, бесконечный боезапас и следование за игроком
 - No Cops, Dumber Cops
 - Wanted Stars (0–5), Always Good Deeds, Invisible, No Ragdoll
+- **Skin Changer** и **Money** — внутри раздела «Игрок» (см. ниже)
+
+### Изменение скинов (`Player → Skin Changer`)
+- **Choose Skin** — 24 категории и **2715 моделей**: окружающие и обслуживающие персонажи, банды,
+  сюжетные герои, персонажи миссий и массовки, манекены, животные (млекопитающие, птицы, рыбы,
+  рептилии, лягушки, крабы) и другие (полный список — `include/pedlist.h`)
+- **Back to My Own Character** — вернуть исходного персонажа (свой персонаж всё это время
+  припаркован: скрыт, не имеет коллизии и неуязвим)
+- **Play as Nearest NPC** — вселиться в NPC, на которого вы смотрите (или ближайшего в радиусе 30 м),
+  сохранив его облик; **Wear Nearest NPC's Look** — создать нового персонажа с моделью ближайшего NPC
+- Смена модели работает через `VI_CHANGE_PLAYER_PED` (в 1.0.2.1 `SET_PLAYER_MODEL` не работает)
+- Пока игрок в чужой модели, сохранения игры приостанавливаются (`holdGameSaves`); если игра
+  запросила сохранение, трейнер сначала возвращает своего персонажа, а после записи — ту же модель
+- Состояние переживает релоад плагина по `Insert`; кнопка **Panic** возвращает своего персонажа
 
 ### Передвижение (`Movement`)
 - Noclip (W/S — вперёд/назад, SPACE/CTRL — вверх/вниз, SHIFT — ускорение)
 - Run Speed, Fly Speed, Super Jump
-- **Fly Vehicle** — аркадный полёт на текущем транспорте: W/S — тяга по направлению камеры,
-  SPACE/CTRL — вверх/вниз, SHIFT — ускорение, плавное демпфирование и зависание без ввода
 - Blink Forward — рывок на 10 метров вперёд
 - **Teleport Forward (30 м)** и **Teleport Up (25 м)** — перенос игрока или машины вперёд по
   направлению взгляда или на 25 метров вверх (отменяется через Return to Previous Spot)
+- Полёт на транспорте вынесен в раздел «Транспорт» (см. **Fly Vehicle**)
 
 ### Транспорт (`Vehicle`)
+- **Spawn Vehicle** — первый пункт раздела: 45 категорий и 325 моделей, а также страница **Recently Spawned**
 - Repair Vehicle, Vehicle God Mode, Auto Repair, Vehicle Power, Top Speed (сток / x1.5 / x2 / x3),
   Vehicle Boost, Flip Vehicle
 - **Reinforced Vehicle** — шины не прокалываются, колёса не ломаются, двигатель и бак не загораются
@@ -65,7 +79,6 @@
 - Clean Vehicle, Fix Tyres, Stop Vehicle, Launch Vehicle, Enter Nearest Vehicle
 - Open/Close Doors, Roll Windows Down/Up, Siren (выкл / только маячки / маячки со звуком),
   Next Radio Station
-- **Spawn Vehicle:** 45 категорий и 325 моделей, а также страница **Recently Spawned** (последние 10 машин)
 
 ### Визуал и ESP (`Visuals & ESP`)
 - **ESP: Pedestrians / Vehicles** — рамки вокруг ближайших пешеходов и транспорта: тёмная обводка,
@@ -84,26 +97,34 @@
 - **Give Weapon:** 15 категорий оружия
 
 ### Мир и NPC (`World & NPC`)
+- **Weather** и **Time** — подменю внутри раздела (см. ниже)
 - Dumb People, Disable NPC Reactions, Peds Flee, No Pedestrians, No Traffic
 - Clear Area, Explosion Ahead
 - Gravity, Game Speed, Night Vision, Thermal Vision
 
-### Погода (`Weather`)
+### Погода (`World & NPC → Weather`)
 - Lock Weather, выбор погоды, **All Weather Types** (167 типов)
 - Rain, Wind, Wind Direction (8 румбов), Waves
 - Lightning Flash, Reset Weather
 
-### Время (`Time`)
+### Время (`World & NPC → Time`)
 - Hour, Minute, Apply Time, Freeze Time
 - Пресеты: Morning (08:00), Noon (12:00), Evening (20:00), Midnight (00:00)
 - +1 Hour, +10 Minutes, -10 Minutes
 
-### Деньги (`Money`)
+### Деньги (`Player → Money`)
 - Wallet Balance, Refresh Balance
 - Add $250,000, Add $1,000,000, Add $5,000,000
 - Cash Multiplier
 
 ### Телепорт (`Teleport`)
+- **Teleport to Mission** — **149 точек старта миссий** из данных сюжета сборки 1.0.2.1
+  (`include/missionlist.h`), разбитые на группы по буквам: `# / A-B`, `C`, `D-H`, `I-M`, `O-R`, `S-T`, `U-Z`.
+  Выбор миссии безопасно телепортирует к ней (с ожиданием загрузки земли, как у точки маршрута),
+  запоминает прошлое место для возврата и ставит **зелёную метку** на карте в точке старта миссии
+- **Mission Points on Map** — переключатель: ставит **розовые точки** во всех 149 точках старта миссий,
+  чтобы они были видны на карте; выключение убирает их
+- **Clear Mission Pin** — убрать зелёную метку последней выбранной миссии
 - Teleport to Waypoint, Return to Previous Spot, Cancel Teleport
 - **3 сохранённых слота:** выбор слота, просмотр координат, Save Current Location,
   Teleport to Saved Location (координаты пишутся в `ViceCheats.ini`)
@@ -127,7 +148,7 @@
 1. Установите [VODKA](https://vodka.build/) и `ViceHook.dll` (0.10.1 или новее) в папку `mods`:
    `%LOCALAPPDATA%\VODKA\mods\`.
 2. Скопируйте `ViceCheats.asi` из раздела **Releases** (или из `dist/` после сборки) в ту же папку `mods`.
-3. Запустите игру. После загрузки появится уведомление `ViceCheats 1.0 loaded. Press F1.`
+3. Запустите игру. После загрузки появится уведомление `ViceCheats 1.2 loaded. Press F1.`
 4. Нажмите **F1**, чтобы открыть или закрыть меню.
 
 При первом сохранении рядом с `ViceCheats.asi` создаётся `ViceCheats.ini`.
@@ -181,7 +202,7 @@
 Файл создаётся автоматически рядом с `ViceCheats.asi`. Пример:
 
 ```ini
-# ViceCheats 1.0 settings (vunya100)
+# ViceCheats 1.2 settings (vunya100)
 language=1
 theme=4
 ui_scale=1
@@ -232,7 +253,7 @@ $env:ZIG = "C:\path\to\zig.exe"
 
 python build.py            # собрать dist/ViceCheats.asi
 python build.py --src      # только сгенерировать build/main.cpp и part*.hpp
-python build.py --release  # собрать и упаковать dist/ViceCheats-v1.0.zip
+python build.py --release  # собрать и упаковать dist/ViceCheats-v1.2.zip
 python tools/check_natives.py   # проверить, что все вызовы нативов есть в include/natives.h
 ```
 
@@ -243,13 +264,13 @@ python tools/check_natives.py   # проверить, что все вызовы
 ```
 build.py                 скрипт сборки (склейка + вызов Zig)
 src/
-  core/core1.txt…core5.txt   состояние, конфиг, нативы, функции, действия, движок клавиш
+  core/core1.txt…core6.txt   состояние, конфиг, нативы, функции, действия, движок клавиш, смена скинов
   ui/ui1.txt…ui6.txt         темы, страницы меню, ввод, отрисовка и анимации
   main.txt                   точка входа DllMain и главный цикл скрипта
 include/
   natives.h                обёртки нативов (GTA VI NativeDB, CC BY 4.0)
   types.h, nativecaller.h  типы и вызов нативов ViceHook
-  spawnlist.h, weaponlist.h, weatherlist.h   таблицы моделей, оружия и погоды
+  spawnlist.h, pedlist.h, weaponlist.h, weatherlist.h, missionlist.h   таблицы транспорта, персонажей, оружия, погоды и точек миссий
 tools/check_natives.py     проверка используемых нативов
 ```
 
@@ -277,15 +298,19 @@ tools/check_natives.py     проверка используемых натив�
 
 ## English summary
 
-**ViceCheats v1.0** is an open-source single-player trainer for **GTA VI (Xbox build 1.0.2.1)** running on
+**ViceCheats v1.2** is an open-source single-player trainer for **GTA VI (Xbox build 1.0.2.1)** running on
 **VODKA + ViceHook 0.10.1+**. It features a cached, smooth animated dark UI, 12 themes, English/Russian
 localisation, user-assigned keybinds (nothing is bound by default), 3 saved teleport slots, and 70+ cheats
 covering player, movement, vehicles, weapons, NPCs, weather, time, money and teleportation — plus ESP boxes
 for peds and vehicles (bright brackets, health bar, anti-overlap label plates), a custom crosshair, a glass
 speedometer, an active-effects overlay, and arcade vehicle flight (W/S along the camera, SPACE/CTRL up/down,
-SHIFT boost, smooth hover). New in this build: Infinite Breath, Rapid Fire, Reinforced Vehicle, Drift Mode,
-No Camera Shake, Recruit Bodyguards, Teleport Forward/Up, and a redesigned animated menu with a clean
-header and fixed key-hint footer.
+SHIFT boost, smooth hover). New in this build: **Teleport to Mission** (149 mission start points in letter
+groups, safe ground-snapping teleport, a green map pin at the chosen mission, and a **Mission Points on Map**
+toggle that shows every mission start as a pink dot), **Skin Changer** inside Player (24 categories, 2715
+character and animal models, Play as Nearest NPC / Wear their look, Back to My Own Character, save guard while
+changed, survives an Insert reload), Infinite Breath, Rapid Fire, Reinforced Vehicle, Drift Mode, No Camera
+Shake, Recruit Bodyguards, Teleport Forward/Up, and a consolidated main menu (Skin Changer and Money live in
+Player, Spawn Vehicle and Fly Vehicle in Vehicle, Weather and Time in World & NPC).
 
 - **Install:** copy `ViceCheats.asi` into `%LOCALAPPDATA%\VODKA\mods\`, start the game, press `F1`.
 - **Controls:** `F1` toggle menu, arrows navigate/change, `Enter` select, `Esc` back; custom keys are set in
