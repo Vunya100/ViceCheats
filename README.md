@@ -4,11 +4,15 @@
 [VODKA](https://vodka.build/) + **ViceHook 0.10.1+**. Анимированный интерфейс с вкладками и поиском по `F2`,
 снежной темой по умолчанию, превью транспорта с реальными игровыми рендерами, русский и английский языки,
 13 цветовых тем, 80+ функций, **изменение отношений** (Джейсон и Лусия, отношение NPC к игроку), **розыск на
-6 звёзд**, ESP и HUD-оверлеи и собственные назначаемые клавиши.
+6 звёзд**, ESP и HUD-оверлеи и собственные назначаемые клавиши (по умолчанию: F4 — невидимость,
+F2 — ноклип при закрытом меню и поиск при открытом, F3 — лечение, Alt — ускорение транспорта).
 
-- **Версия:** 1.4
+- **Версия:** 2.0
 - **GitHub / релизы:** https://github.com/Vunya100/ViceCheats/releases/
 - **Автор:** vunya100
+- **Проверка обновлений (v2.0):** при запуске игры плагин `ViceCheatsUpdate.asi` запрашивает последний
+  релиз на GitHub и сравнивает его с установленной версией 2.0; если релиз новее, в игре появляется
+  уведомление со ссылкой на обновление в логе ViceHook. Без автозагрузки и без лишних запросов.
 - **Платформа:** Windows x64, GTA VI Xbox build 1.0.2.1, ViceHook 0.10.1+ (проверено на 0.10.1)
 - **Лицензия:** MIT ([LICENSE](LICENSE)); сторонние компоненты — в [NOTICE.md](NOTICE.md)
 
@@ -243,17 +247,22 @@
 
 ## Установка
 
-1. Установите [VODKA](https://vodka.build/) и `ViceHook.dll` (0.10.1 или новее) в папку `mods`:
-   `%LOCALAPPDATA%\VODKA\mods\`.
-2. Скопируйте `ViceCheats.asi` из раздела **Releases** (или из `dist/` после сборки) в ту же папку `mods`.
+1. Установите [VODKA](https://vodka.build/). `ViceHook.dll` (0.10.1 или новее) положите в папку `mods`
+   (`%LOCALAPPDATA%\VODKA\mods\`) — в архиве `ViceCheats-v2.0.zip` уже лежит проверенный `ViceHook.dll` 0.10.1.
+2. Скопируйте в ту же папку `mods` файлы из раздела **Releases** (или из архива `ViceCheats-v2.0.zip`):
+   - `ViceCheats.asi` — трейнер (ядро 1.4, версия в меню, уведомлении и заголовке настроек — 2.0);
+   - `ViceCheatsUpdate.asi` — плагин проверки обновлений (v2.0).
    Для превью транспорта скопируйте рядом папку `ViceCheats\previews\vehicles\` со всеми 279 PNG
    (в архиве релиза она уже лежит в нужном месте: `mods\ViceCheats\previews\vehicles\`). Без неё меню
    работает как обычно, а на месте рендера показывается аккуратный векторный плейсхолдер.
-3. Запустите игру. После загрузки появится уведомление `ViceCheats 1.4 loaded. Press F1.`
+3. Запустите игру. После загрузки появятся уведомления `ViceCheats 2.0 loaded. Press F1.` и, если на GitHub
+   есть релиз новее 2.0, — `ViceCheats update available: vX.Y (you have v2.0)` (для русского языка
+   интерфейса — `Доступно обновление ViceCheats: vX.Y (у вас v2.0)`).
 4. Нажмите **F1**, чтобы открыть или закрыть меню. Вкладки переключаются `Q`/`E`, поиск по всем страницам
    открывается клавишей `F2` при открытом меню.
 
-При первом сохранении рядом с `ViceCheats.asi` создаётся `ViceCheats.ini`.
+При первом сохранении рядом с `ViceCheats.asi` создаётся `ViceCheats.ini`. Рядом с `ViceCheatsUpdate.asi`
+создаётся `ViceCheatsUpdate.ini` (состояние проверки обновлений; см. раздел «Проверка обновлений»).
 
 ---
 
@@ -313,7 +322,7 @@
 Файл создаётся автоматически рядом с `ViceCheats.asi`. Пример:
 
 ```ini
-# ViceCheats 1.4 settings (vunya100)
+# ViceCheats 2.0 settings (vunya100)
 language=1
 theme=12
 ui_scale=1
@@ -347,58 +356,103 @@ loc1=123.450,-456.780,12.340
 | `bind_<id>` | `0`–`255` | Виртуальный код клавиши Windows (например, `113` = F2: ноклип при закрытом меню, поиск при открытом); отсутствие ключа = не назначено (для `invis`, `noclip`, `heal`, `boost` — стандартная клавиша), `0` — явно снято |
 | `loc1`–`loc3` | `x,y,z` | Сохранённые координаты телепорта |
 
-**Совместимость с INI прошлых версий (v1.4).** Конфиги прошлых версий читаются как есть: все ключи,
+**Совместимость с INI прошлых версий (v2.0).** Конфиги прошлых версий читаются как есть: все ключи,
 включая `bind_*`, `loc1`–`loc3` и `esp_*`, сохраняются. Если в файле стоит старая строка-заголовок
 `# ViceCheats <версия> settings` версии **старше 1.3** (например, `1.1.2` или `1.2`) и `theme=0` (прежняя
 тема по умолчанию Midnight Mint), то при загрузке выбирается светлая тема «Снежная» (`theme=12`). Любой
 другой старый индекс `theme=1…11` указывает на ту же тему, что и раньше. Конфиги 1.3 и новее не мигрируются:
-явно выбранный `theme=0` (Midnight Mint) в них остаётся как есть. При сохранении из 1.4 в файл пишется
-заголовок `# ViceCheats 1.4 settings`.
+явно выбранный `theme=0` (Midnight Mint) в них остаётся как есть. При сохранении из 2.0 в файл пишется
+заголовок `# ViceCheats 2.0 settings`. Плагин обновлений читает из этого файла только ключ `language`.
 
 Настройки можно менять и прямо в игре: **Настройки → Сохранить настройки** или автоматически при закрытии
 меню (если включён `autosave`).
 
 ---
 
+## Проверка обновлений (v2.0)
+
+`ViceCheatsUpdate.asi` — отдельный плагин ViceHook, который при запуске игры проверяет последний релиз
+на GitHub и сравнивает его версию с установленной версией трейнера (2.0).
+
+- **Источник:** `GET https://api.github.com/repos/Vunya100/ViceCheats/releases/latest`
+  (заголовки `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`,
+  User-Agent `ViceCheats-Updater/2.0`). Других запросов и передачи личных данных нет; автоматическая
+  загрузка и установка обновлений не выполняется.
+- **Когда:** через 2.5 секунды после загрузки плагина, затем не чаще одного раза в `interval_hours`
+  (по умолчанию 24 часа; неудачные попытки тоже учитываются). Если кэш уже содержит версию новее 2.0,
+  уведомление показывается при каждом запуске игры, пока вы не обновитесь.
+- **Сравнение:** версия берётся из поля `name` релиза (например, `v2.1`), при необходимости — из `tag_name`;
+  поддерживаются `2.1`, `v2.1.3`, `ViceCheats v2.1.3-beta`; сравнение числовое (`2.10 > 2.9`).
+  Релиз считается новее только при `latest > 2.0`; `v2.0`, `v2.0.0` и `v1.4` новее не считаются.
+- **Уведомление:** показывается в игре через `showNotification` (`ViceCheats update available: v2.1 (you have v2.0)`
+  или по-русски `Доступно обновление ViceCheats: v2.1 (у вас v2.0)` — язык берётся из `language` в
+  `ViceCheats.ini`). Ссылка на релиз и результат проверки пишутся в лог ViceHook (`logLine`).
+- **Ошибки сети:** если GitHub недоступен, API вернул ошибку или ответ не разобрался, плагин молча
+  продолжает игру и пишет только строку в лог; повторов в этой сессии нет. Таймауты WinHTTP — по 3 секунды
+  на этап, запрос выполняется в фоновом потоке и не нагружает игровой поток.
+- **Отключение:** в `ViceCheatsUpdate.ini` рядом с ASI укажите `enabled=0` (или удалите файл, чтобы
+  выполнить проверку заново). Допустимый `interval_hours` — от 1 до 720.
+
+`ViceCheatsUpdate.ini` (создаётся автоматически):
+
+| Ключ | Назначение |
+| --- | --- |
+| `enabled` | `1` — проверка включена (по умолчанию), `0` — выключена |
+| `interval_hours` | Интервал между попытками проверки в часах (по умолчанию `24`, от `1` до `720`) |
+| `last_attempt` | Unix-время последней попытки (UTC, секунды) |
+| `last_success` | Unix-время последней успешной проверки |
+| `latest_version` | Последняя известная версия релиза на GitHub (например, `2.1`) |
+| `latest_url` | Ссылка на страницу релиза |
+
+> **Важно при первом релизе 2.0:** пока на GitHub не опубликован релиз с версией выше 2.0, последним
+> релизом остаётся `v1.4`, поэтому проверка честно посчитает `1.4 < 2.0` и уведомление не покажет
+> (в логе будет `up to date`). Чтобы проверить уведомление, опубликуйте релиз с именем `v2.1` или новее
+> (или временно впишите в `ViceCheatsUpdate.ini` `latest_version=2.1` и `latest_url=...` при
+> `last_attempt`, равном текущему времени).
+
+---
 ## Сборка из исходников
 
-Исходники разделены на небольшие текстовые части, которые скрипт сборки склеивает в `build/` и компилирует
-через `zig c++` в `dist/ViceCheats.asi`.
+Ядро трейнера (`ViceCheats.asi`) распространяется как готовый бинарник версии 2.0: это `ViceCheats.asi`
+из релиза 1.4, в котором строка версии заменена с `1.4` на `2.0` (один байт в `.rdata`; подробности —
+в `updater\PATCH-NOTES.md`). Исходники ядра 1.4 в архив не входят.
+
+Плагин проверки обновлений (`ViceCheatsUpdate.asi`) собирается из исходников в папке `updater\`:
 
 ### Требования
 - Windows x64
-- Python 3.9+ (проверено на 3.15)
-- [Zig](https://ziglang.org/download/) 0.17.x (проверено на 0.17.1)
+- [w64devkit](https://github.com/skeeto/w64devkit/releases) (GCC 14.1, MinGW-w64) или другой x86_64 MinGW-w64
+- PowerShell 5.1+
 
 ### Команды
 
 ```powershell
-# если zig не в PATH:
-$env:ZIG = "C:\path\to\zig.exe"
-
-python build.py            # собрать dist/ViceCheats.asi
-python build.py --src      # только сгенерировать build/main.cpp и part*.hpp
-python build.py --release  # собрать и упаковать dist/ViceCheats-v1.4.zip
-python tools/check_natives.py   # проверить, что все вызовы нативов есть в include/natives.h
+cd updater
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Toolchain "C:\path\to\w64devkit" -OutDir ..\dist
 ```
 
-Готовый `dist/ViceCheats.asi` скопируйте в `%LOCALAPPDATA%\VODKA\mods\`, а папку `assets/previews/vehicles`
-(она же лежит в архиве релиза как `ViceCheats/previews/vehicles`) — в `%LOCALAPPDATA%\VODKA\mods\ViceCheats\previews\vehicles\`.
+`build.ps1` собирает `ViceCheatsUpdate.asi` (статическая линковка, из системных DLL используется только
+`winhttp.dll`) и консольные тесты `test_updater.exe`. Тесты:
 
-### Структура репозитория
+```powershell
+.\dist\test_updater.exe fixtures\latest_release.json --live   # 54 проверки логики + живой запрос к GitHub
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run_plugin_tests.ps1 `
+  -Toolchain "C:\path\to\w64devkit" -Plugin ..\dist\ViceCheatsUpdate.asi   # 14 проверок плагина
+```
+
+Структура исходников:
 
 ```
-build.py                 скрипт сборки (склейка + вызов Zig)
-src/
-  core/core1.txt…core6.txt   состояние, конфиг, нативы, функции, действия, движок клавиш, смена скинов
-  ui/ui1.txt…ui6.txt         темы, страницы меню, ввод, отрисовка и анимации
-  main.txt                   точка входа DllMain и главный цикл скрипта
-include/
-  natives.h                обёртки нативов (GTA VI NativeDB, CC BY 4.0)
-  types.h, nativecaller.h  типы и вызов нативов ViceHook
-  spawnlist.h, pedlist.h, weaponlist.h, weatherlist.h, missionlist.h   таблицы транспорта, персонажей, оружия, погоды и точек миссий
-assets/previews/vehicles/  279 PNG 384x192: 278 превью GRID_SML_L_VEH_* + placeholder.png (упаковываются в архив как ViceCheats/previews/vehicles/)
-tools/check_natives.py     проверка используемых нативов
+updater/
+  update_core.hpp          разбор версий и JSON, WinHTTP-запрос, INI-состояние (общий код)
+  ViceCheatsUpdate.cpp     плагин ViceHook: фоновый поток, уведомление, безопасная выгрузка
+  updater.rc               ресурс версии файла (2.0.0.0)
+  build.ps1                сборка ASI и тестов
+  fixtures/                сохранённый ответ GitHub API для офлайн-теста
+  tests/fake_vicehook.cpp  тестовая заглушка ViceHook (только для тестов)
+  tests/plugin_host.cpp    минимальный хост для загрузки плагина в тестах
+  tests/run_plugin_tests.ps1  сценарии: кэш, языки, равные/старые версии, отключение, живая сеть
+  PATCH-NOTES.md           описание патча версии ядра 1.4 -> 2.0 и контрольные SHA-256
 ```
 
 ---
@@ -421,6 +475,27 @@ tools/check_natives.py     проверка используемых натив�
 - Заголовки SDK и таблицы моделей/оружия/погоды основаны на **ViceHook** (MIT); превью транспорта
   получены из игровых UI-текстур (`ttdb_ui.ttpf`).
 - Подробности и тексты сторонних лицензий — в [NOTICE.md](NOTICE.md) и [LICENSE](LICENSE).
+
+---
+
+## Что нового в 2.0
+
+- **Проверка обновлений на GitHub:** новый плагин `ViceCheatsUpdate.asi` (рядом с `ViceCheats.asi`)
+  при запуске игры запрашивает `https://api.github.com/repos/Vunya100/ViceCheats/releases/latest`,
+  сравнивает версию последнего релиза с установленной (2.0) и показывает в игре уведомление, если релиз
+  новее: `ViceCheats update available: vX.Y (you have v2.0)` / `Доступно обновление ViceCheats: vX.Y (у вас v2.0)`.
+  Результат и ссылка на релиз дублируются в лог ViceHook.
+- **Безопасность и офлайн:** проверка идёт в фоновом потоке с таймаутами WinHTTP по 3 секунды и не
+  затрагивает игровой поток; при отсутствии сети, ошибке API или неожиданном ответе плагин не падает и
+  ничего не показывает, кроме строки в логе. Личные данные не отправляются, автообновление не выполняется.
+- **Кэш и настройки:** состояние хранится в `ViceCheatsUpdate.ini` рядом с ASI; повторная проверка — не чаще
+  раза в `interval_hours` (по умолчанию 24 часа). Проверку можно выключить (`enabled=0`). Если новая
+  версия уже найдена, уведомление повторяется при каждом запуске до обновления.
+- **Версия 2.0:** в меню, уведомлении о загрузке и заголовке `ViceCheats.ini` трейнер теперь сообщает
+  версию `2.0`; функциональность ядра соответствует 1.4 (см. ниже). Горячие клавиши, конфиг и превью
+  не изменились.
+- **Исправлена безопасная выгрузка плагина:** фоновый поток удерживает ссылку на модуль до завершения
+  запроса, поэтому перезагрузка плагинов ViceHook не выгружает код из-под работающего потока.
 
 ---
 
@@ -493,7 +568,7 @@ tools/check_natives.py     проверка используемых натив�
 
 ## English summary
 
-**ViceCheats v1.4** is an open-source single-player trainer for **GTA VI (Xbox build 1.0.2.1)** running on
+**ViceCheats v2.0** is an open-source single-player trainer for **GTA VI (Xbox build 1.0.2.1)** running on
 **VODKA + ViceHook 0.10.1+**. It features a cached, smooth animated UI with category **tabs** (`Q`/`E`) and
 live **`F2` search** across every page, a default light-blue **Snowfall** theme alongside the 12 classic dark
 themes (13 total), real in-game **vehicle previews** (renders from the game's own UI textures,
@@ -503,6 +578,7 @@ menu is closed / Search while it is open, `F3` Heal, `Alt` Vehicle Boost) plus u
 teleport slots, and 80+ cheats covering player, movement, vehicles, weapons, NPCs, weather, time, money and
 teleportation — plus ESP boxes for peds and vehicles, a custom crosshair, a glass speedometer, an
 active-effects overlay, and arcade vehicle flight.
+**New in v2.0:** bundled updater plugin `ViceCheatsUpdate.asi` checks the latest GitHub release (`api.github.com/repos/Vunya100/ViceCheats/releases/latest`) in a background thread at most once per 24 hours and shows an in-game notification when the latest release is newer than the installed 2.0 (English/Russian). Results and the release URL are also logged; the network check is offline-safe and sends no personal data.
 **New in v1.4:** **Relationships** page inside Player — Jason & Lucia relationship score (`Set Score`),
 story tier presets (1/4 Running on Empty … 4/4 Hot Together), each lead's side toward the other
 (`Toward Jason` / `Toward Lucia`), `Lock Relationship`, plus **NPC attitude** (how pedestrians, gangs, security
@@ -537,7 +613,7 @@ Down, Lock / Unlock Doors, Kick Everyone Out, Delete Last Vehicle, ESP: Snapline
 All Ammo, Freeze Nearby NPCs, Teleport to Nearest Vehicle, Menu Side, Reset Everything, and the About page
 with the dedicated **GitHub** row (**https://github.com/Vunya100/ViceCheats/releases/**).
 
-- **Install:** copy `ViceCheats.asi` into `%LOCALAPPDATA%\VODKA\mods\` and the `ViceCheats\previews\vehicles\`
+- **Install:** copy `ViceCheats.asi` and `ViceCheatsUpdate.asi` into `%LOCALAPPDATA%\VODKA\mods\` and the `ViceCheats\previews\vehicles\`
   folder (shipped in the release zip) into the same `mods` folder, start the game, press `F1`.
 - **Controls:** `F1` toggle menu, `Q`/`E` switch category tabs, `F2` opens search while the menu is open
   (with the menu closed `F2` still toggles Noclip), arrows navigate/change, `Enter` select, `Esc` back, in search
@@ -545,8 +621,9 @@ with the dedicated **GitHub** row (**https://github.com/Vunya100/ViceCheats/rele
   Boost; custom keys are set in `Settings → Keybinds` and work while the menu is closed.
 - **Config:** `ViceCheats.ini` next to the ASI stores settings, keybinds and saved locations (configs older
   than 1.3 are migrated: `theme=0` becomes Snowfall `theme=12`; 1.3+ configs keep any theme including
-  `theme=0`).
-- **Build:** Python 3.9+ and Zig 0.17.x: `python build.py --release` → `dist/ViceCheats-v1.4.zip`
-  (set `ZIG` if `zig` is not in `PATH`).
+  `theme=0`). Updater state lives in `ViceCheatsUpdate.ini` (`enabled`, `interval_hours`, last check
+  time, cached latest version/URL); delete it to force a fresh check.
+- **Build:** the 2.0 core ASI is the 1.4 release binary with the single `1.4` → `2.0` version-string byte patch.
+  The updater is built from `updater/` with w64devkit (MinGW-w64 g++): `build.ps1 -Toolchain <dir>`.
 - **License:** MIT (see [LICENSE](LICENSE)); third-party notices in [NOTICE.md](NOTICE.md).
 - Single-player only. Not affiliated with Rockstar Games, Take-Two Interactive, VODKA or ViceHook.
